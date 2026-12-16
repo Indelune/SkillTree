@@ -1,0 +1,135 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidClassId(classId) {
+      return classId is string && classId in ['cleric', 'fighter', 'artificer', 'bard', 'barbarian'];
+    }
+
+    function expectedPasscode(classId) {
+      return classId == 'cleric' ? '1111'
+        : classId == 'fighter' ? '2222'
+        : classId == 'artificer' ? '3333'
+        : classId == 'bard' ? '4444'
+        : classId == 'barbarian' ? '5555'
+        : '';
+    }
+
+    function isOwnClassAccessId(accessId) {
+      return isSignedIn() && (
+        accessId == request.auth.uid + '_cleric' ||
+        accessId == request.auth.uid + '_fighter' ||
+        accessId == request.auth.uid + '_artificer' ||
+        accessId == request.auth.uid + '_bard' ||
+        accessId == request.auth.uid + '_barbarian'
+      );
+    }
+
+    function hasClassAccess(classId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/classAccess/$(request.auth.uid + '_' + classId));
+    }
+
+    function isValidNodeId(val) {
+      return val is string && val.size() >= 5 && val.size() <= 64 && val.matches('^[a-z]+-lvl[1-4](-[1-4])?$');
+    }
+
+    function isValidUnlockedList(items) {
+      return items is list
+        && items.size() <= 4
+        && (items.size() < 1 || isValidNodeId(items[0]))
+        && (items.size() < 2 || isValidNodeId(items[1]))
+        && (items.size() < 3 || isValidNodeId(items[2]))
+        && (items.size() < 4 || isValidNodeId(items[3]));
+    }
+
+    function isValidClassAccess(data, accessId) {
+      return data.keys().hasAll(['uid', 'classId', 'passcode', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'classId', 'passcode', 'grantedAt'])
+        && data.uid is string
+        && data.uid.size() <= 128
+        && data.uid == request.auth.uid
+        && isValidClassId(data.classId)
+        && accessId == request.auth.uid + '_' + data.classId
+        && data.passcode is string
+        && data.passcode.size() <= 16
+        && data.passcode == expectedPasscode(data.classId)
+        && data.grantedAt == request.time;
+    }
+
+    function isValidClassTree(data, classId) {
+      return data.keys().hasAll(['classId', 'unlockedIds', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['classId', 'unlockedIds', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidClassId(data.classId)
+        && data.classId == classId
+        && isValidUnlockedList(data.unlockedIds)
+        && data.updatedBy is string
+        && data.updatedBy.size() <= 128
+        && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /classAccess/{accessId} {
+      allow get: if isEmailVerified() && isValidId(accessId) && isOwnClassAccessId(accessId);
+      allow list: if false;
+      allow create: if isEmailVerified()
+        && isValidId(accessId)
+        && isOwnClassAccessId(accessId)
+        && isValidClassAccess(incoming(), accessId);
+      allow update: if false;
+      allow delete: if isEmailVerified()
+        && isValidId(accessId)
+        && isOwnClassAccessId(accessId)
+        && existing().uid == request.auth.uid;
+    }
+
+    match /classTrees/{classId} {
+      allow get: if isEmailVerified()
+        && isValidId(classId)
+        && isValidClassId(classId)
+        && hasClassAccess(classId);
+      allow list: if false;
+      allow create: if isEmailVerified()
+        && isValidId(classId)
+        && isValidClassId(classId)
+        && isValidClassTree(incoming(), classId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasClassAccess(classId);
+      allow update: if isEmailVerified()
+        && isValidId(classId)
+        && isValidClassId(classId)
+        && isValidClassTree(incoming(), classId)
+        && incoming().classId == existing().classId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['unlockedIds', 'updatedBy', 'updatedAt'])
+        && hasClassAccess(classId);
+      allow delete: if false;
+    }
+  }
+}

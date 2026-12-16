@@ -1,0 +1,6 @@
+{
+  "name": "Sigil Codex — Class Skill Trees",
+  "description": "Interactive RPG class selection and skill tree interface with custom sigil sockets and conditional perk tooltips.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

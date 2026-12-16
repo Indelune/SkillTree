@@ -1,0 +1,50 @@
+export type ClassId = 'cleric' | 'fighter' | 'artificer' | 'bard' | 'barbarian';
+
+export interface FeatNote {
+  title: string;
+  body: string;
+}
+
+export interface FeatDetail {
+  intro: string;
+  featureTitle?: string;
+  paragraphs: string[];
+  bullets?: Array<{ label: string; text: string }>;
+  note?: FeatNote;
+}
+
+export interface SkillNode {
+  id: string;
+  name: string;
+  level: 1 | 2 | 3 | 4;
+  detail: FeatDetail;
+  sigilUrl?: string;
+  /** Normalized X coordinate in 0..1000 canvas */
+  x: number;
+  /** Normalized Y coordinate in 0..620 canvas */
+  y: number;
+  /** Parent node IDs; empty means root node */
+  requires: string[];
+  isKeystone?: boolean;
+}
+
+export interface SharedFeat {
+  id: string;
+  name: string;
+  level: 1 | 2;
+  detail: FeatDetail;
+  sigilUrl?: string;
+}
+
+export interface ClassDefinition {
+  id: ClassId;
+  name: string;
+  epithet: string;
+  sigilUrl: string;
+  accent: string;
+  accentSoft: string;
+  accentGlow: string;
+  nodes: SkillNode[];
+}
+
+export type UnlockedSkillsMap = Record<ClassId, string[]>;

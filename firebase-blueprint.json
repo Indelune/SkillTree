@@ -1,0 +1,77 @@
+{
+  "entities": {
+    "ClassAccess": {
+      "title": "ClassAccess",
+      "description": "Tracks a signed-in user's verified passcode access to a specific RPG class skill tree.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user unlocking access to the class.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "description": "Target class identifier.",
+          "enum": ["cleric", "fighter", "artificer", "bard", "barbarian"]
+        },
+        "passcode": {
+          "type": "string",
+          "description": "Verified class passcode submitted to unlock access.",
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when passcode access was verified."
+        }
+      },
+      "required": ["uid", "classId", "passcode", "grantedAt"]
+    },
+    "ClassTreeState": {
+      "title": "ClassTreeState",
+      "description": "Real-time shared skill tree unlock progression for a single RPG class.",
+      "type": "object",
+      "properties": {
+        "classId": {
+          "type": "string",
+          "description": "Class identifier matching the document ID.",
+          "enum": ["cleric", "fighter", "artificer", "bard", "barbarian"]
+        },
+        "unlockedIds": {
+          "type": "array",
+          "description": "Ordered list of unlocked perk node IDs (at most one per level 1-4)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the user who last modified this class tree.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the class tree document was first initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest skill tree update."
+        }
+      },
+      "required": ["classId", "unlockedIds", "updatedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/classAccess/{accessId}": {
+      "schema": { "$ref": "#/entities/ClassAccess" },
+      "description": "Stores per-user class password verification grants keyed by {uid}_{classId}."
+    },
+    "/classTrees/{classId}": {
+      "schema": { "$ref": "#/entities/ClassTreeState" },
+      "description": "Shared real-time skill tree unlock state per class, gated by ClassAccess."
+    }
+  }
+}
