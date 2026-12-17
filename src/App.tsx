@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocFromServer,
   limit,
   onSnapshot,
   query,
@@ -12,7 +13,7 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { Lock, LogIn, RotateCcw, ShieldAlert, Unlock } from 'lucide-react';
+import { Eye, EyeOff, Lock, LogIn, RotateCcw, ShieldAlert, Unlock } from 'lucide-react';
 import { CLASSES, CLASS_ORDER, WATCHER_TAB } from './data/classes';
 import {
   AdminRecord,
@@ -171,6 +172,7 @@ export default function App() {
   const [accessRecords, setAccessRecords] = useState<ClassAccessRecord[]>([]);
   const [userProfilesMap, setUserProfilesMap] = useState<Record<string, UserProfile>>({});
   const [adminRecords, setAdminRecords] = useState<AdminRecord[]>([]);
+  const [adminBypassFog, setAdminBypassFog] = useState(false);
 
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -213,6 +215,7 @@ export default function App() {
         setUserProfile(null);
         existingUserProfileRef.current = false;
         setProfileModalOpen(false);
+        setAdminBypassFog(false);
         existingPasscodeDocsRef.current = {
           cleric: false,
           fighter: false,
@@ -313,6 +316,9 @@ export default function App() {
       return onSnapshot(
         doc(db, 'classAccess', accessId),
         (snap) => {
+          if (snap.metadata.hasPendingWrites) {
+            return;
+          }
           setAuthorizedClasses((prev) => ({
             ...prev,
             [classId]: snap.exists(),
@@ -391,6 +397,34 @@ export default function App() {
           }
         },
         (error) => {
+          const msg = error instanceof Error ? error.message : String(error);
+          if (
+            !isAdmin &&
+            (msg.includes('permission-denied') ||
+              msg.includes('Missing or insufficient permissions'))
+          ) {
+            void getDocFromServer(doc(db, 'classAccess', `${user.uid}_${classId}`))
+              .then((accessSnap) => {
+                if (!accessSnap.exists()) {
+                  setAuthorizedClasses((prev) => ({ ...prev, [classId]: false }));
+                  setUnlockedMap((prev) => ({ ...prev, [classId]: [] }));
+                  return;
+                }
+                try {
+                  handleFirestoreError(error, OperationType.GET, docPath);
+                } catch (wrapped) {
+                  setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+                }
+              })
+              .catch(() => {
+                try {
+                  handleFirestoreError(error, OperationType.GET, docPath);
+                } catch (wrapped) {
+                  setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+                }
+              });
+            return;
+          }
           try {
             handleFirestoreError(error, OperationType.GET, docPath);
           } catch (wrapped) {
@@ -571,8 +605,8 @@ export default function App() {
     try {
       await setDoc(doc(db, 'classAccess', accessId), {
         uid: user.uid,
-        email: user.email ?? '',
-        displayName: user.displayName ?? 'Player',
+        email: (user.email ?? '').slice(0, 254),
+        displayName: (user.displayName ?? 'Player').slice(0, 128),
         classId: targetClass,
         passcode: enteredCode,
         grantedAt: serverTimestamp(),
@@ -605,18 +639,18 @@ export default function App() {
     const targetClass = activeTab;
     const accessId = `${user.uid}_${targetClass}`;
     const accessPath = `classAccess/${accessId}`;
+    setAuthorizedClasses((prev) => ({
+      ...prev,
+      [targetClass]: false,
+    }));
+    if (!isAdmin) {
+      setUnlockedMap((prev) => ({
+        ...prev,
+        [targetClass]: [],
+      }));
+    }
     try {
       await deleteDoc(doc(db, 'classAccess', accessId));
-      setAuthorizedClasses((prev) => ({
-        ...prev,
-        [targetClass]: false,
-      }));
-      if (!isAdmin) {
-        setUnlockedMap((prev) => ({
-          ...prev,
-          [targetClass]: [],
-        }));
-      }
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.DELETE, accessPath);
@@ -1120,14 +1154,55 @@ export default function App() {
               classDef={currentClassDef}
               unlockedIds={currentUnlocked}
               maxPoints={currentPoints}
+              revealAll={isAdmin && adminBypassFog}
               onToggleNode={handleToggleNode}
             />
 
-            {/* Concise Contextual Helper Footer */}
-            <div className="w-full max-w-[1240px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
-              <p>
-                Synced in real time · Choose one feat per level up to your granted Spiritual Points · Hover a dot to preview or read unlocked details.
-              </p>
+            {/* Bottom Footer + Admin-Only Fog Eye Dot */}
+            <div className="w-full max-w-[1240px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
+              <div className="flex items-center gap-3 self-start sm:self-center">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminBypassFog((prev) => !prev)}
+                    aria-pressed={adminBypassFog}
+                    aria-label={
+                      adminBypassFog
+                        ? 'Admin fog bypassed. Click to view fog of war.'
+                        : 'Admin fog active. Click to reveal full skill tree.'
+                    }
+                    title={
+                      adminBypassFog
+                        ? 'Fog Hidden — Admin sees full tree (click to show fog)'
+                        : 'Fog Active — Player view (click to see past fog)'
+                    }
+                    className="w-7 h-7 rounded-full flex items-center justify-center border transition-all duration-150 shrink-0 cursor-pointer"
+                    style={
+                      adminBypassFog
+                        ? {
+                            backgroundColor: currentClassDef.accentSoft,
+                            borderColor: currentClassDef.accent,
+                            color: currentClassDef.accent,
+                            boxShadow: `0 0 12px ${currentClassDef.accentGlow}`,
+                          }
+                        : {
+                            backgroundColor: '#121721',
+                            borderColor: 'rgba(255, 255, 255, 0.14)',
+                            color: '#94A3B8',
+                          }
+                    }
+                  >
+                    {adminBypassFog ? (
+                      <Eye className="w-3.5 h-3.5" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
+                <p>
+                  Synced in real time · Choose one feat per level up to your granted Spiritual Points · Hover a dot to preview or read unlocked details.
+                </p>
+              </div>
               {notice && (
                 <p className="text-slate-200 font-medium whitespace-nowrap" role="status">
                   {notice}

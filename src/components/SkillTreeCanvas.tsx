@@ -9,6 +9,7 @@ interface SkillTreeCanvasProps {
   classDef: ClassDefinition;
   unlockedIds: string[];
   maxPoints: number;
+  revealAll?: boolean;
   onToggleNode: (node: SkillNode) => void;
 }
 
@@ -19,6 +20,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
   classDef,
   unlockedIds,
   maxPoints,
+  revealAll = false,
   onToggleNode,
 }) => {
   // Store only the hovered ID so tooltip state updates live immediately upon clicking to unlock
@@ -62,6 +64,9 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
   }, [classDef.nodes, unlockedSet]);
 
   const visibleLevels = useMemo(() => {
+    if (revealAll) {
+      return new Set<number>([1, 2, 3, 4]);
+    }
     const levels = new Set<number>();
     for (const node of classDef.nodes) {
       if (node.level <= maxPoints && isRevealedByTree(node)) {
@@ -69,7 +74,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
       }
     }
     return levels;
-  }, [classDef.nodes, unlockedSet, maxPoints]);
+  }, [classDef.nodes, unlockedSet, maxPoints, revealAll]);
 
   const getSharedFeatState = (feat: SharedFeat): DotState => {
     if (feat.level > maxPoints) return 'locked';
@@ -118,7 +123,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
               .sort((a, b) => b.level - a.level)
               .map((feat) => {
                 const featState = getSharedFeatState(feat);
-                const isHiddenInFog = featState === 'locked';
+                const isHiddenInFog = !revealAll && featState === 'locked';
                 const isHovered = hoveredSharedFeat?.id === feat.id && !isHiddenInFog;
 
                 return (
@@ -195,7 +200,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                         <FeatTooltipContent
                           detail={feat.detail}
                           accentColor={classDef.accent}
-                          previewOnly={featState !== 'unlocked'}
+                          previewOnly={featState !== 'unlocked' && !revealAll}
                           hintText={`Unlock the Level ${feat.level} ${classDef.name} feat to reveal full details.`}
                         />
                       </div>
@@ -248,7 +253,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                   if (!parent) return null;
 
                   const parentUnlocked = unlockedSet.has(parent.id);
-                  if (!parentUnlocked || !isRevealedByTree(node)) return null;
+                  if (!revealAll && (!parentUnlocked || !isRevealedByTree(node))) return null;
 
                   const nodeUnlocked = unlockedSet.has(node.id);
                   const bothUnlocked = parentUnlocked && nodeUnlocked;
@@ -298,7 +303,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
 
             {/* Skill Tree Dots — Hidden under Fog of War until prerequisite is unlocked */}
             {classDef.nodes.map((node) => {
-              const isRevealed = isRevealedByTree(node);
+              const isRevealed = revealAll || isRevealedByTree(node);
               const isHiddenInFog = !isRevealed;
               const state = getNodeState(node);
               const leftPct = (node.x / CANVAS_WIDTH) * 100;
@@ -355,7 +360,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
             <div
               aria-hidden="true"
               className={`pointer-events-none absolute inset-x-0 top-0 transition-opacity duration-700 ${
-                visibleLevels.has(2)
+                revealAll || visibleLevels.has(2)
                   ? 'h-[72%] opacity-0'
                   : visibleLevels.has(1)
                     ? 'h-[72%] opacity-100'
@@ -367,7 +372,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
               }}
             />
 
-            {maxPoints <= 0 && (
+            {maxPoints <= 0 && !revealAll && (
               <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-6">
                 <div className="rounded-lg border border-white/10 bg-[#121721]/90 backdrop-blur-sm px-5 py-3.5 text-center max-w-sm">
                   <p className="font-display text-sm font-semibold text-slate-200">
@@ -381,7 +386,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
             )}
 
             {/* Live Conditional Hover Tooltip */}
-            {hoveredTreeNode && tooltipLayout && isRevealedByTree(hoveredTreeNode) && (
+            {hoveredTreeNode && tooltipLayout && (revealAll || isRevealedByTree(hoveredTreeNode)) && (
               (() => {
                 const liveState = getNodeState(hoveredTreeNode);
                 const needsPoint = hoveredTreeNode.level > maxPoints;
@@ -440,7 +445,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                     <FeatTooltipContent
                       detail={hoveredTreeNode.detail}
                       accentColor={classDef.accent}
-                      previewOnly={liveState !== 'unlocked'}
+                      previewOnly={liveState !== 'unlocked' && !revealAll}
                       hintText={hintText}
                     />
                   </div>
