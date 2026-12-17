@@ -11,6 +11,7 @@ interface SigilDotProps {
   accentGlow: string;
   size?: 'sm' | 'md' | 'lg';
   isKeystone?: boolean;
+  centerIcon?: 'lock';
   onClick: () => void;
   onHoverStart?: (el: HTMLElement) => void;
   onHoverEnd?: () => void;
@@ -32,6 +33,7 @@ export const SigilDot: React.FC<SigilDotProps> = ({
   accentGlow,
   size = 'md',
   isKeystone = false,
+  centerIcon,
   onClick,
   onHoverStart,
   onHoverEnd,
@@ -172,12 +174,33 @@ export const SigilDot: React.FC<SigilDotProps> = ({
                   strokeWidth="1"
                   strokeDasharray={isUnlockedOrActive ? undefined : '2 3'}
                 />
-                <circle
-                  cx="20"
-                  cy="20"
-                  r="4"
-                  fill={isUnlockedOrActive ? accentColor : 'rgba(148, 163, 184, 0.25)'}
-                />
+                {centerIcon === 'lock' ? (
+                  <>
+                    <path
+                      d="M16 19.5 V16.2 A4 4 0 0 1 24 16.2 V19.5"
+                      fill="none"
+                      stroke={isUnlockedOrActive ? accentColor : 'rgba(148, 163, 184, 0.48)'}
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                    <rect
+                      x="14.5"
+                      y="19.2"
+                      width="11"
+                      height="8.4"
+                      rx="1.8"
+                      fill={isUnlockedOrActive ? accentColor : 'rgba(148, 163, 184, 0.42)'}
+                    />
+                    <circle cx="20" cy="23.4" r="1.15" fill="#121721" />
+                  </>
+                ) : (
+                  <circle
+                    cx="20"
+                    cy="20"
+                    r="4"
+                    fill={isUnlockedOrActive ? accentColor : 'rgba(148, 163, 184, 0.25)'}
+                  />
+                )}
                 {isKeystone && (
                   <path
                     d="M20 3 L20 9 M20 31 L20 37 M3 20 L9 20 M31 20 L37 20"

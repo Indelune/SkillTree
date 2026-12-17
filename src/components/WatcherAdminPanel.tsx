@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Minus, Plus, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, Minus, Plus, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { CLASSES, CLASS_ORDER, WATCHER_TAB } from '../data/classes';
 import {
+  ActiveSharedAuraMap,
   AdminRecord,
   ClassAccessRecord,
   ClassId,
@@ -14,6 +15,7 @@ import {
 interface WatcherAdminPanelProps {
   pointsMap: PointsMap;
   unlockedMap: UnlockedSkillsMap;
+  activeSharedAuraMap: ActiveSharedAuraMap;
   passcodesMap: PasscodesMap;
   accessRecords: ClassAccessRecord[];
   userProfilesMap: Record<string, UserProfile>;
@@ -31,6 +33,7 @@ interface WatcherAdminPanelProps {
 export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
   pointsMap,
   unlockedMap,
+  activeSharedAuraMap,
   passcodesMap,
   accessRecords,
   userProfilesMap,
@@ -164,10 +167,19 @@ export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
               trimmedDraft.length <= 16 &&
               trimmedDraft !== savedCode;
 
+            const activeAura = activeSharedAuraMap[classId] ?? null;
+            const isSeeingAuraActive = activeAura === 'seeing-the-aura';
+            const isSealedShellActive = activeAura === 'sealed-shell';
+            const hasAnySharedActive = activeAura !== null;
+
             return (
               <div
                 key={classId}
-                className="rounded-lg border border-white/[0.08] bg-[#121721] p-4 flex flex-col justify-between gap-4"
+                className={`rounded-lg border p-4 flex flex-col justify-between gap-4 transition-all duration-300 ${
+                  hasAnySharedActive
+                    ? 'border-white/35 bg-[#121721] shadow-[0_0_20px_rgba(255,255,255,0.1)]'
+                    : 'border-white/[0.08] bg-[#121721]'
+                }`}
               >
                 <div className="flex items-center gap-3">
                   <div
@@ -190,6 +202,48 @@ export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
                     <p className="text-xs font-mono-tabular text-slate-400">
                       Points: {pts} / 4 · Spent: {spent}
                     </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 text-xs pt-2 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-slate-400">
+                      {isSeeingAuraActive ? (
+                        <Eye className="w-3.5 h-3.5 text-white" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5 text-slate-500" />
+                      )}
+                      Seeing the Aura
+                    </span>
+                    <span
+                      className={
+                        isSeeingAuraActive
+                          ? 'font-medium text-white'
+                          : 'text-slate-500'
+                      }
+                    >
+                      {isSeeingAuraActive ? 'Active' : 'Not in use'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-slate-400">
+                      <Lock
+                        className={`w-3.5 h-3.5 ${
+                          isSealedShellActive ? 'text-white' : 'text-slate-500'
+                        }`}
+                      />
+                      Sealed Shell
+                    </span>
+                    <span
+                      className={
+                        isSealedShellActive
+                          ? 'font-medium text-white'
+                          : 'text-slate-500'
+                      }
+                    >
+                      {isSealedShellActive ? 'Active' : 'Not in use'}
+                    </span>
                   </div>
                 </div>
 

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Lock, Check } from 'lucide-react';
 import { SHARED_AURA_FEATS } from '../data/classes';
-import { ClassDefinition, SharedFeat, SkillNode } from '../types/skillTree';
+import { ActiveSharedAura, ClassDefinition, SharedFeat, SkillNode } from '../types/skillTree';
 import { DotState, SigilDot } from './SigilDot';
 import { FeatTooltipContent } from './FeatTooltipContent';
 
@@ -10,7 +10,9 @@ interface SkillTreeCanvasProps {
   unlockedIds: string[];
   maxPoints: number;
   revealAll?: boolean;
+  activeSharedAura?: ActiveSharedAura;
   onToggleNode: (node: SkillNode) => void;
+  onToggleSharedAura?: (auraId: 'seeing-the-aura' | 'sealed-shell') => void;
 }
 
 const CANVAS_WIDTH = 1000;
@@ -21,7 +23,9 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
   unlockedIds,
   maxPoints,
   revealAll = false,
+  activeSharedAura = null,
   onToggleNode,
+  onToggleSharedAura,
 }) => {
   // Store only the hovered ID so tooltip state updates live immediately upon clicking to unlock
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -107,7 +111,11 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
         {/* Left Rail: Additional Feats (No overflow-hidden so hover tooltips never clip!) */}
         <aside
           aria-label="All-class free aura feats"
-          className="relative z-30 lg:w-[200px] shrink-0 rounded-xl border border-white/[0.08] bg-[#0D1119] p-4 flex flex-col justify-between shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
+          className={`relative z-30 lg:w-[200px] shrink-0 rounded-xl border bg-[#0D1119] p-4 flex flex-col justify-between transition-all duration-300 ${
+            activeSharedAura !== null
+              ? 'border-white/35 shadow-[0_0_28px_rgba(255,255,255,0.16),inset_0_0_32px_rgba(255,255,255,0.08)]'
+              : 'border-white/[0.08] shadow-[0_24px_60px_rgba(0,0,0,0.45)]'
+          }`}
         >
           <div className="relative z-10">
             <h3 className="font-display text-xs font-bold tracking-wider text-slate-200 text-center">
@@ -125,6 +133,14 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                 const featState = getSharedFeatState(feat);
                 const isHiddenInFog = !revealAll && featState === 'locked';
                 const isHovered = hoveredSharedFeat?.id === feat.id && !isHiddenInFog;
+
+                const auraKey: 'seeing-the-aura' | 'sealed-shell' =
+                  feat.id === 'shared-lvl1-seeing-the-aura'
+                    ? 'seeing-the-aura'
+                    : 'sealed-shell';
+                const isSealedShell = auraKey === 'sealed-shell';
+                const isFeatActive =
+                  featState === 'unlocked' && activeSharedAura === auraKey;
 
                 return (
                   <div key={feat.id} className="relative flex flex-col items-center">
@@ -152,12 +168,17 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                         <SigilDot
                           label={feat.name}
                           sigilSrc={feat.sigilUrl}
+                          centerIcon={isSealedShell ? 'lock' : undefined}
                           state={featState}
-                          accentColor={classDef.accent}
-                          accentGlow={classDef.accentGlow}
+                          accentColor={isFeatActive ? '#FFFFFF' : classDef.accent}
+                          accentGlow={
+                            isFeatActive ? 'rgba(255, 255, 255, 0.55)' : classDef.accentGlow
+                          }
                           size="md"
                           onClick={() => {
-                            // Shared feats unlock automatically with level progression
+                            if (featState === 'unlocked') {
+                              onToggleSharedAura?.(auraKey);
+                            }
                           }}
                           onHoverStart={() => setHoveredId(feat.id)}
                           onHoverEnd={() =>
@@ -184,10 +205,10 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                           {featState === 'unlocked' ? (
                             <span
                               className="inline-flex items-center gap-1 text-[11px] font-medium shrink-0"
-                              style={{ color: classDef.accent }}
+                              style={{ color: isFeatActive ? '#FFFFFF' : classDef.accent }}
                             >
                               <Check className="w-3.5 h-3.5" />
-                              Unlocked
+                              {isFeatActive ? 'Active' : 'Unlocked'}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 shrink-0">
@@ -203,6 +224,14 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                           previewOnly={featState !== 'unlocked' && !revealAll}
                           hintText={`Unlock the Level ${feat.level} ${classDef.name} feat to reveal full details.`}
                         />
+
+                        {featState === 'unlocked' && (
+                          <p className="mt-2 pt-1.5 border-t border-white/[0.08] text-[11.5px] text-slate-400">
+                            {isFeatActive
+                              ? `Active — click the dot to turn off ${feat.name}.`
+                              : `Click the dot to activate ${feat.name}.`}
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>

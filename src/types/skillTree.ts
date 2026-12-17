@@ -55,6 +55,10 @@ export type PointsMap = Record<ClassId, number>;
 
 export type PasscodesMap = Partial<Record<ClassId, string>>;
 
+export type ActiveSharedAura = 'seeing-the-aura' | 'sealed-shell' | null;
+
+export type ActiveSharedAuraMap = Record<ClassId, ActiveSharedAura>;
+
 export interface ClassAccessRecord {
   id: string;
   uid: string;

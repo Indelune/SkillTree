@@ -119,7 +119,7 @@ service cloud.firestore {
 
     function isValidClassTree(data, classId) {
       return data.keys().hasAll(['classId', 'points', 'unlockedIds', 'updatedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['classId', 'points', 'unlockedIds', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['classId', 'points', 'unlockedIds', 'seeingAuraActive', 'sealedShellActive', 'updatedBy', 'createdAt', 'updatedAt'])
         && isValidClassId(data.classId)
         && data.classId == classId
         && data.points is int
@@ -127,6 +127,9 @@ service cloud.firestore {
         && data.points <= 4
         && isValidUnlockedList(data.unlockedIds)
         && data.unlockedIds.size() <= data.points
+        && (!('seeingAuraActive' in data) || data.seeingAuraActive is bool)
+        && (!('sealedShellActive' in data) || data.sealedShellActive is bool)
+        && !(('seeingAuraActive' in data && data.seeingAuraActive == true) && ('sealedShellActive' in data && data.sealedShellActive == true))
         && data.updatedBy is string
         && data.updatedBy.size() <= 128
         && data.updatedBy == request.auth.uid
@@ -216,8 +219,8 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['points', 'unlockedIds', 'updatedBy', 'updatedAt'])) ||
-          (hasClassAccess(classId) && incoming().points == existingPoints() && incoming().diff(existing()).affectedKeys().hasOnly(['unlockedIds', 'points', 'updatedBy', 'updatedAt']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['points', 'unlockedIds', 'seeingAuraActive', 'sealedShellActive', 'updatedBy', 'updatedAt'])) ||
+          (hasClassAccess(classId) && incoming().points == existingPoints() && incoming().diff(existing()).affectedKeys().hasOnly(['unlockedIds', 'points', 'seeingAuraActive', 'sealedShellActive', 'updatedBy', 'updatedAt']))
         );
       allow delete: if false;
     }

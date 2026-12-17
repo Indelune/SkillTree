@@ -104,6 +104,14 @@
           "type": "array",
           "description": "Ordered list of unlocked perk node IDs (at most one per level 1-4, bounded by points)."
         },
+        "seeingAuraActive": {
+          "type": "boolean",
+          "description": "Whether Seeing the Aura is currently activated by this class."
+        },
+        "sealedShellActive": {
+          "type": "boolean",
+          "description": "Whether Sealed Shell is currently activated by this class (mutually exclusive with seeingAuraActive)."
+        },
         "updatedBy": {
           "type": "string",
           "description": "UID of the user who last modified this class tree.",

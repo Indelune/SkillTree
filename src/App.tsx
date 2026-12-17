@@ -16,6 +16,8 @@ import {
 import { Eye, EyeOff, Lock, LogIn, RotateCcw, ShieldAlert, Unlock } from 'lucide-react';
 import { CLASSES, CLASS_ORDER, WATCHER_TAB } from './data/classes';
 import {
+  ActiveSharedAura,
+  ActiveSharedAuraMap,
   AdminRecord,
   ClassAccessRecord,
   ClassId,
@@ -53,6 +55,16 @@ function createEmptyPointsMap(): PointsMap {
     artificer: 0,
     bard: 0,
     barbarian: 0,
+  };
+}
+
+function createEmptyActiveSharedAuraMap(): ActiveSharedAuraMap {
+  return {
+    cleric: null,
+    fighter: null,
+    artificer: null,
+    bard: null,
+    barbarian: null,
   };
 }
 
@@ -147,6 +159,9 @@ export default function App() {
 
   const [unlockedMap, setUnlockedMap] = useState<UnlockedSkillsMap>(createEmptyUnlockedMap);
   const [pointsMap, setPointsMap] = useState<PointsMap>(createEmptyPointsMap);
+  const [activeSharedAuraMap, setActiveSharedAuraMap] = useState<ActiveSharedAuraMap>(
+    createEmptyActiveSharedAuraMap
+  );
   const existingDocsRef = useRef<Record<ClassId, boolean>>({
     cleric: false,
     fighter: false,
@@ -208,6 +223,7 @@ export default function App() {
         setAuthorizedClasses(createEmptyAuthorizedMap());
         setUnlockedMap(createEmptyUnlockedMap());
         setPointsMap(createEmptyPointsMap());
+        setActiveSharedAuraMap(createEmptyActiveSharedAuraMap());
         setAccessRecords([]);
         setUserProfilesMap({});
         setAdminRecords([]);
@@ -366,6 +382,8 @@ export default function App() {
             const data = snapshot.data() as {
               unlockedIds?: string[];
               points?: number;
+              seeingAuraActive?: boolean;
+              sealedShellActive?: boolean;
             };
             const rawIds = Array.isArray(data.unlockedIds) ? data.unlockedIds : [];
             const pts =
@@ -377,6 +395,18 @@ export default function App() {
               rawIds,
               pts
             );
+            const hasLevel1 = validIds.some(
+              (id) => CLASSES[classId].nodes.find((n) => n.id === id)?.level === 1
+            );
+            const hasLevel2 = validIds.some(
+              (id) => CLASSES[classId].nodes.find((n) => n.id === id)?.level === 2
+            );
+            let nextActiveAura: ActiveSharedAura = null;
+            if (hasLevel2 && Boolean(data.sealedShellActive)) {
+              nextActiveAura = 'sealed-shell';
+            } else if (hasLevel1 && Boolean(data.seeingAuraActive)) {
+              nextActiveAura = 'seeing-the-aura';
+            }
             setPointsMap((prev) => ({
               ...prev,
               [classId]: pts,
@@ -384,6 +414,10 @@ export default function App() {
             setUnlockedMap((prev) => ({
               ...prev,
               [classId]: validIds,
+            }));
+            setActiveSharedAuraMap((prev) => ({
+              ...prev,
+              [classId]: nextActiveAura,
             }));
           } else {
             setPointsMap((prev) => ({
@@ -393,6 +427,10 @@ export default function App() {
             setUnlockedMap((prev) => ({
               ...prev,
               [classId]: [],
+            }));
+            setActiveSharedAuraMap((prev) => ({
+              ...prev,
+              [classId]: null,
             }));
           }
         },
@@ -663,7 +701,8 @@ export default function App() {
   const writeClassTreeState = async (
     classId: ClassId,
     nextIds: string[],
-    nextPoints: number
+    nextPoints: number,
+    nextActiveAura?: ActiveSharedAura
   ) => {
     if (!user) return;
     const clampedPoints = Math.max(0, Math.min(4, nextPoints));
@@ -672,11 +711,30 @@ export default function App() {
       nextIds,
       clampedPoints
     );
+    const hasLevel1 = sanitized.some(
+      (id) => CLASSES[classId].nodes.find((n) => n.id === id)?.level === 1
+    );
+    const hasLevel2 = sanitized.some(
+      (id) => CLASSES[classId].nodes.find((n) => n.id === id)?.level === 2
+    );
+    const candidateAura =
+      nextActiveAura === undefined ? activeSharedAuraMap[classId] ?? null : nextActiveAura;
+
+    let resolvedActiveAura: ActiveSharedAura = null;
+    if (candidateAura === 'sealed-shell' && hasLevel2) {
+      resolvedActiveAura = 'sealed-shell';
+    } else if (candidateAura === 'seeing-the-aura' && hasLevel1) {
+      resolvedActiveAura = 'seeing-the-aura';
+    }
+    const seeingAuraActive = resolvedActiveAura === 'seeing-the-aura';
+    const sealedShellActive = resolvedActiveAura === 'sealed-shell';
+
     const docPath = `classTrees/${classId}`;
     const docRef = doc(db, 'classTrees', classId);
 
     setPointsMap((prev) => ({ ...prev, [classId]: clampedPoints }));
     setUnlockedMap((prev) => ({ ...prev, [classId]: sanitized }));
+    setActiveSharedAuraMap((prev) => ({ ...prev, [classId]: resolvedActiveAura }));
 
     try {
       if (!existingDocsRef.current[classId]) {
@@ -684,6 +742,8 @@ export default function App() {
           classId,
           points: clampedPoints,
           unlockedIds: sanitized,
+          seeingAuraActive,
+          sealedShellActive,
           updatedBy: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -692,6 +752,8 @@ export default function App() {
         await updateDoc(docRef, {
           points: clampedPoints,
           unlockedIds: sanitized,
+          seeingAuraActive,
+          sealedShellActive,
           updatedBy: user.uid,
           updatedAt: serverTimestamp(),
         });
@@ -731,6 +793,15 @@ export default function App() {
         unlockedMap[classId] ?? [],
         nextPts
       );
+      const hasLevel1 = sanitized.some(
+        (id) => CLASSES[classId].nodes.find((n) => n.id === id)?.level === 1
+      );
+      const hasLevel2 = sanitized.some(
+        (id) => CLASSES[classId].nodes.find((n) => n.id === id)?.level === 2
+      );
+      const currentAura = activeSharedAuraMap[classId] ?? null;
+      const seeingAuraActive = currentAura === 'seeing-the-aura' && hasLevel1;
+      const sealedShellActive = currentAura === 'sealed-shell' && hasLevel2;
       const docRef = doc(db, 'classTrees', classId);
 
       if (!existingDocsRef.current[classId]) {
@@ -738,6 +809,8 @@ export default function App() {
           classId,
           points: nextPts,
           unlockedIds: sanitized,
+          seeingAuraActive,
+          sealedShellActive,
           updatedBy: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -746,6 +819,8 @@ export default function App() {
         batch.update(docRef, {
           points: nextPts,
           unlockedIds: sanitized,
+          seeingAuraActive,
+          sealedShellActive,
           updatedBy: user.uid,
           updatedAt: serverTimestamp(),
         });
@@ -1017,6 +1092,7 @@ export default function App() {
               <WatcherAdminPanel
                 pointsMap={pointsMap}
                 unlockedMap={unlockedMap}
+                activeSharedAuraMap={activeSharedAuraMap}
                 passcodesMap={passcodesMap}
                 accessRecords={accessRecords}
                 userProfilesMap={userProfilesMap}
@@ -1155,7 +1231,18 @@ export default function App() {
               unlockedIds={currentUnlocked}
               maxPoints={currentPoints}
               revealAll={isAdmin && adminBypassFog}
+              activeSharedAura={activeSharedAuraMap[currentClassDef.id] ?? null}
               onToggleNode={handleToggleNode}
+              onToggleSharedAura={(auraId) => {
+                const currentAura = activeSharedAuraMap[currentClassDef.id] ?? null;
+                const nextAura: ActiveSharedAura = currentAura === auraId ? null : auraId;
+                void writeClassTreeState(
+                  currentClassDef.id,
+                  currentUnlocked,
+                  currentPoints,
+                  nextAura
+                );
+              }}
             />
 
             {/* Bottom Footer + Admin-Only Fog Eye Dot */}
@@ -1212,6 +1299,26 @@ export default function App() {
           </>
         ) : null}
       </main>
+
+      {user &&
+        currentClassDef &&
+        hasCurrentClassAccess &&
+        Boolean(activeSharedAuraMap[currentClassDef.id]) && (
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 pointer-events-none z-40 aura-corners-glow"
+            style={{
+              background: [
+                'radial-gradient(circle at 0% 0%, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.1) 20%, transparent 46%)',
+                'radial-gradient(circle at 100% 0%, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.1) 20%, transparent 46%)',
+                'radial-gradient(circle at 0% 100%, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.1) 20%, transparent 46%)',
+                'radial-gradient(circle at 100% 100%, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.1) 20%, transparent 46%)',
+              ].join(', '),
+              boxShadow:
+                'inset 0 0 85px rgba(255, 255, 255, 0.16), inset 0 0 180px rgba(255, 255, 255, 0.08)',
+            }}
+          />
+        )}
 
       {user && (
         <AccountProfileModal
