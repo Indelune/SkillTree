@@ -53,6 +53,8 @@ export type UnlockedSkillsMap = Record<ClassId, string[]>;
 
 export type PointsMap = Record<ClassId, number>;
 
+export type PasscodesMap = Partial<Record<ClassId, string>>;
+
 export interface ClassAccessRecord {
   id: string;
   uid: string;
@@ -64,4 +66,10 @@ export interface ClassAccessRecord {
 export interface AdminRecord {
   id: string;
   grantedBy?: string;
+}
+
+export interface UserProfile {
+  uid: string;
+  username: string;
+  characterName: string;
 }

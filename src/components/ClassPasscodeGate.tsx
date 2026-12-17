@@ -72,6 +72,7 @@ export const ClassPasscodeGate: React.FC<ClassPasscodeGateProps> = ({
               type={showCode ? 'text' : 'password'}
               value={passcode}
               onChange={(e) => setPasscode(e.target.value)}
+              maxLength={16}
               placeholder="Enter class password"
               autoComplete="off"
               autoFocus

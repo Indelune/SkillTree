@@ -1,7 +1,13 @@
 import React from 'react';
-import { LogOut } from 'lucide-react';
+import { LogOut, User } from 'lucide-react';
 import { CLASSES, CLASS_ORDER, WATCHER_TAB } from '../data/classes';
-import { ClassId, PointsMap, TopTabId, UnlockedSkillsMap } from '../types/skillTree';
+import {
+  ClassId,
+  PointsMap,
+  TopTabId,
+  UnlockedSkillsMap,
+  UserProfile,
+} from '../types/skillTree';
 import { SigilDot } from './SigilDot';
 
 interface TopClassBarProps {
@@ -11,7 +17,9 @@ interface TopClassBarProps {
   authorizedClasses: Record<ClassId, boolean>;
   isAdmin: boolean;
   userEmail?: string | null;
+  userProfile?: UserProfile | null;
   onSelectTab: (tab: TopTabId) => void;
+  onOpenAccount?: () => void;
   onSignOut?: () => void;
 }
 
@@ -22,7 +30,9 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
   authorizedClasses,
   isAdmin,
   userEmail,
+  userProfile,
   onSelectTab,
+  onOpenAccount,
   onSignOut,
 }) => {
   const activeTitle =
@@ -31,6 +41,11 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
     activeTab === 'watcher' ? WATCHER_TAB.epithet : CLASSES[activeTab].epithet;
   const activeAccent =
     activeTab === 'watcher' ? WATCHER_TAB.accent : CLASSES[activeTab].accent;
+
+  const accountLabel =
+    userProfile?.username?.trim() ||
+    userProfile?.characterName?.trim() ||
+    'Account';
 
   return (
     <header className="w-full border-b border-white/[0.08] bg-[#0D1119]/95 backdrop-blur-sm">
@@ -114,11 +129,11 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
           </div>
         </nav>
 
-        {/* Right: Active tab info + sign-out */}
-        <div className="md:justify-self-end flex items-center justify-end gap-4 shrink-0">
-          <div className="hidden lg:block text-right">
+        {/* Right: Active tab info + account profile + sign-out */}
+        <div className="md:justify-self-end flex items-center justify-end gap-2.5 shrink-0">
+          <div className="hidden xl:block text-right mr-1.5">
             <p
-              className="text-xs font-medium tracking-wide"
+              className="text-xs font-medium tracking-wide whitespace-nowrap"
               style={{ color: activeAccent }}
             >
               {activeTitle}
@@ -127,6 +142,22 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
               {activeEpithet}
             </p>
           </div>
+
+          {userEmail && onOpenAccount && (
+            <button
+              type="button"
+              onClick={onOpenAccount}
+              title={
+                userProfile?.characterName
+                  ? `${accountLabel} · Character: ${userProfile.characterName}`
+                  : 'Set your username and character name'
+              }
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-[#121721] border border-white/10 hover:text-white hover:border-white/25 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <User className="w-3.5 h-3.5 shrink-0" />
+              <span className="max-w-[110px] truncate">{accountLabel}</span>
+            </button>
+          )}
 
           {userEmail && onSignOut && (
             <button

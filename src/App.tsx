@@ -18,15 +18,18 @@ import {
   AdminRecord,
   ClassAccessRecord,
   ClassId,
+  PasscodesMap,
   PointsMap,
   SkillNode,
   TopTabId,
   UnlockedSkillsMap,
+  UserProfile,
 } from './types/skillTree';
 import { TopClassBar } from './components/TopClassBar';
 import { SkillTreeCanvas } from './components/SkillTreeCanvas';
 import { ClassPasscodeGate } from './components/ClassPasscodeGate';
 import { WatcherAdminPanel } from './components/WatcherAdminPanel';
+import { AccountProfileModal } from './components/AccountProfileModal';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 
 const STORAGE_ACTIVE_TAB_KEY = 'spiritual-levels-active-tab-v1';
@@ -151,8 +154,22 @@ export default function App() {
     barbarian: false,
   });
 
+  // Player account profile (username & character name)
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const existingUserProfileRef = useRef(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+
   // Watcher Admin panel live data
+  const [passcodesMap, setPasscodesMap] = useState<PasscodesMap>({});
+  const existingPasscodeDocsRef = useRef<Record<ClassId, boolean>>({
+    cleric: false,
+    fighter: false,
+    artificer: false,
+    bard: false,
+    barbarian: false,
+  });
   const [accessRecords, setAccessRecords] = useState<ClassAccessRecord[]>([]);
+  const [userProfilesMap, setUserProfilesMap] = useState<Record<string, UserProfile>>({});
   const [adminRecords, setAdminRecords] = useState<AdminRecord[]>([]);
 
   const [notice, setNotice] = useState<string | null>(null);
@@ -190,7 +207,19 @@ export default function App() {
         setUnlockedMap(createEmptyUnlockedMap());
         setPointsMap(createEmptyPointsMap());
         setAccessRecords([]);
+        setUserProfilesMap({});
         setAdminRecords([]);
+        setPasscodesMap({});
+        setUserProfile(null);
+        existingUserProfileRef.current = false;
+        setProfileModalOpen(false);
+        existingPasscodeDocsRef.current = {
+          cleric: false,
+          fighter: false,
+          artificer: false,
+          bard: false,
+          barbarian: false,
+        };
         setUidIsAdminDoc(false);
         setEmailIsAdminDoc(false);
         setAccessLoaded(false);
@@ -240,6 +269,36 @@ export default function App() {
     return () => {
       for (const u of unsubs) u();
     };
+  }, [authReady, user]);
+
+  // Real-time listener for current user's /userProfiles/{uid}
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const profilePath = `userProfiles/${user.uid}`;
+    const unsub = onSnapshot(
+      doc(db, 'userProfiles', user.uid),
+      (snap) => {
+        existingUserProfileRef.current = snap.exists();
+        if (snap.exists()) {
+          const data = snap.data() as Partial<UserProfile>;
+          setUserProfile({
+            uid: user.uid,
+            username: typeof data.username === 'string' ? data.username : '',
+            characterName: typeof data.characterName === 'string' ? data.characterName : '',
+          });
+        } else {
+          setUserProfile(null);
+        }
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.GET, profilePath);
+        } catch (wrapped) {
+          setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    );
+    return unsub;
   }, [authReady, user]);
 
   // Real-time listeners for user's own 5 /classAccess docs (instant revocation if Watcher removes access)
@@ -349,13 +408,54 @@ export default function App() {
     };
   }, [authReady, user, authorizedKey, isAdmin]);
 
-  // Admin-only listeners: all classAccess grants and admin accounts
+  // Admin-only listeners: classPasscodes, all classAccess grants, player profiles, and admin accounts
   useEffect(() => {
     if (!authReady || !user || !isAdmin) {
       setAccessRecords([]);
+      setUserProfilesMap({});
       setAdminRecords([]);
+      setPasscodesMap({});
+      existingPasscodeDocsRef.current = {
+        cleric: false,
+        fighter: false,
+        artificer: false,
+        bard: false,
+        barbarian: false,
+      };
       return;
     }
+
+    const passcodesQuery = query(collection(db, 'classPasscodes'), limit(10));
+    const unsubPasscodes = onSnapshot(
+      passcodesQuery,
+      (snapshot) => {
+        const nextPasscodes: PasscodesMap = {};
+        const nextExists: Record<ClassId, boolean> = {
+          cleric: false,
+          fighter: false,
+          artificer: false,
+          bard: false,
+          barbarian: false,
+        };
+        snapshot.forEach((docSnap) => {
+          const id = docSnap.id as ClassId;
+          const data = docSnap.data() as { passcode?: string };
+          if (CLASS_ORDER.includes(id) && typeof data.passcode === 'string') {
+            nextExists[id] = true;
+            nextPasscodes[id] = data.passcode;
+          }
+        });
+        existingPasscodeDocsRef.current = nextExists;
+        setPasscodesMap(nextPasscodes);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'classPasscodes');
+        } catch (wrapped) {
+          setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    );
 
     const accessQuery = query(collection(db, 'classAccess'), limit(100));
     const unsubAccess = onSnapshot(
@@ -409,9 +509,35 @@ export default function App() {
       }
     );
 
+    const profilesQuery = query(collection(db, 'userProfiles'), limit(100));
+    const unsubProfiles = onSnapshot(
+      profilesQuery,
+      (snapshot) => {
+        const nextProfiles: Record<string, UserProfile> = {};
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Partial<UserProfile>;
+          nextProfiles[docSnap.id] = {
+            uid: docSnap.id,
+            username: typeof data.username === 'string' ? data.username : '',
+            characterName: typeof data.characterName === 'string' ? data.characterName : '',
+          };
+        });
+        setUserProfilesMap(nextProfiles);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'userProfiles');
+        } catch (wrapped) {
+          setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    );
+
     return () => {
+      unsubPasscodes();
       unsubAccess();
       unsubAdmins();
+      unsubProfiles();
     };
   }, [authReady, user, isAdmin]);
 
@@ -609,6 +735,42 @@ export default function App() {
     }
   };
 
+  // Watcher Admin: Update class password
+  const handleSaveClassPasscode = async (classId: ClassId, rawPasscode: string) => {
+    if (!user || !isAdmin) return;
+    const passcode = rawPasscode.trim();
+    if (passcode.length < 1 || passcode.length > 16) {
+      setNotice('Class password must be between 1 and 16 characters.');
+      return;
+    }
+
+    const passcodePath = `classPasscodes/${classId}`;
+    const passcodeRef = doc(db, 'classPasscodes', classId);
+    try {
+      if (!existingPasscodeDocsRef.current[classId]) {
+        await setDoc(passcodeRef, {
+          classId,
+          passcode,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(passcodeRef, {
+          passcode,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      setNotice(`Updated ${CLASSES[classId].name} password.`);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.WRITE, passcodePath);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  };
+
   // Watcher Admin: Revoke an account's access to a class
   const handleRevokeClassAccess = async (accessId: string) => {
     if (!isAdmin) return;
@@ -655,6 +817,43 @@ export default function App() {
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.DELETE, `admins/${adminId}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  };
+
+  // Player Account: Save username and character name
+  const handleSaveUserProfile = async (rawUsername: string, rawCharacterName: string) => {
+    if (!user) return;
+    const username = rawUsername.trim();
+    const characterName = rawCharacterName.trim();
+    if (username.length > 32 || characterName.length > 40) {
+      setNotice('Username must be 32 chars or fewer and character name 40 chars or fewer.');
+      return;
+    }
+
+    const profilePath = `userProfiles/${user.uid}`;
+    const profileRef = doc(db, 'userProfiles', user.uid);
+    try {
+      if (!existingUserProfileRef.current) {
+        await setDoc(profileRef, {
+          uid: user.uid,
+          username,
+          characterName,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(profileRef, {
+          username,
+          characterName,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      setNotice('Account profile saved.');
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.WRITE, profilePath);
       } catch (wrapped) {
         setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
       }
@@ -742,7 +941,9 @@ export default function App() {
         authorizedClasses={authorizedClasses}
         isAdmin={isAdmin}
         userEmail={user?.email}
+        userProfile={userProfile}
         onSelectTab={setActiveTab}
+        onOpenAccount={() => setProfileModalOpen(true)}
         onSignOut={handleSignOut}
       />
 
@@ -782,12 +983,15 @@ export default function App() {
               <WatcherAdminPanel
                 pointsMap={pointsMap}
                 unlockedMap={unlockedMap}
+                passcodesMap={passcodesMap}
                 accessRecords={accessRecords}
+                userProfilesMap={userProfilesMap}
                 adminRecords={adminRecords}
                 currentUserEmail={user.email}
                 currentUserUid={user.uid}
                 onAdjustPartyPoints={handleAdjustPartyPoints}
                 onAdjustClassPoints={handleAdjustClassPoints}
+                onSaveClassPasscode={handleSaveClassPasscode}
                 onRevokeClassAccess={handleRevokeClassAccess}
                 onGrantAdmin={handleGrantAdmin}
                 onRevokeAdmin={handleRevokeAdmin}
@@ -851,13 +1055,32 @@ export default function App() {
           <>
             {/* Workspace Toolbar */}
             <div className="w-full max-w-[1240px] mx-auto flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-baseline gap-3">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h2 className="font-display text-xl sm:text-2xl font-bold tracking-wide text-slate-100">
                   {currentClassDef.name} Skill Tree
                 </h2>
                 <span className="text-xs font-mono-tabular text-slate-400">
                   Spent {currentUnlocked.length} / {currentPoints} Points
                 </span>
+                {userProfile && (userProfile.characterName || userProfile.username) ? (
+                  <button
+                    type="button"
+                    onClick={() => setProfileModalOpen(true)}
+                    className="text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                  >
+                    {userProfile.characterName ? `Character: ${userProfile.characterName}` : ''}
+                    {userProfile.characterName && userProfile.username ? ' · ' : ''}
+                    {userProfile.username ? `@${userProfile.username}` : ''}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setProfileModalOpen(true)}
+                    className="text-xs text-slate-400 underline underline-offset-2 hover:text-slate-200 transition-colors cursor-pointer"
+                  >
+                    Set username &amp; character
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
@@ -914,6 +1137,16 @@ export default function App() {
           </>
         ) : null}
       </main>
+
+      {user && (
+        <AccountProfileModal
+          isOpen={profileModalOpen}
+          userEmail={user.email}
+          profile={userProfile}
+          onClose={() => setProfileModalOpen(false)}
+          onSave={handleSaveUserProfile}
+        />
+      )}
     </div>
   );
 }

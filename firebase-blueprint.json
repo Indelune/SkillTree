@@ -17,6 +17,35 @@
         }
       }
     },
+    "ClassPasscode": {
+      "title": "ClassPasscode",
+      "description": "Admin-managed password required for players to unlock access to a class skill tree.",
+      "type": "object",
+      "properties": {
+        "classId": {
+          "type": "string",
+          "description": "Class identifier matching the document ID.",
+          "enum": ["cleric", "fighter", "artificer", "bard", "barbarian"]
+        },
+        "passcode": {
+          "type": "string",
+          "description": "Class password (1 to 16 characters), readable and writable only by admins.",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the admin who updated the passcode.",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the passcode was updated."
+        }
+      },
+      "required": ["classId", "passcode", "updatedBy", "updatedAt"]
+    },
     "ClassAccess": {
       "title": "ClassAccess",
       "description": "Tracks a signed-in user's verified passcode access to a specific RPG class skill tree.",
@@ -46,8 +75,8 @@
         "passcode": {
           "type": "string",
           "description": "Verified class passcode submitted to unlock access.",
-          "maxLength": 16,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+          "minLength": 1,
+          "maxLength": 16
         },
         "grantedAt": {
           "type": "string",
@@ -93,12 +122,45 @@
         }
       },
       "required": ["classId", "points", "unlockedIds", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Player-editable account username and RPG character name keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Player account username chosen by the user.",
+          "maxLength": 32
+        },
+        "characterName": {
+          "type": "string",
+          "description": "Player character name chosen by the user.",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last saved."
+        }
+      },
+      "required": ["uid", "username", "characterName", "updatedAt"]
     }
   },
   "firestore": {
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Admin allowlist keyed by UID or verified email address."
+    },
+    "/classPasscodes/{classId}": {
+      "schema": { "$ref": "#/entities/ClassPasscode" },
+      "description": "Admin-only class passcodes evaluated server-side during ClassAccess creation."
     },
     "/classAccess/{accessId}": {
       "schema": { "$ref": "#/entities/ClassAccess" },
@@ -107,6 +169,10 @@
     "/classTrees/{classId}": {
       "schema": { "$ref": "#/entities/ClassTreeState" },
       "description": "Shared real-time skill tree unlock state and point budget per class."
+    },
+    "/userProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Stores each player's chosen username and character name, editable by the owner and readable by admins."
     }
   }
 }

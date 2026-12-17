@@ -42,13 +42,19 @@ service cloud.firestore {
       return classId is string && classId in ['cleric', 'fighter', 'artificer', 'bard', 'barbarian'];
     }
 
-    function expectedPasscode(classId) {
+    function defaultPasscode(classId) {
       return classId == 'cleric' ? '1111'
         : classId == 'fighter' ? '2222'
         : classId == 'artificer' ? '3333'
         : classId == 'bard' ? '4444'
         : classId == 'barbarian' ? '5555'
         : '';
+    }
+
+    function expectedPasscode(classId) {
+      return exists(/databases/$(database)/documents/classPasscodes/$(classId))
+        ? get(/databases/$(database)/documents/classPasscodes/$(classId)).data.passcode
+        : defaultPasscode(classId);
     }
 
     function isOwnClassAccessId(accessId) {
@@ -78,6 +84,20 @@ service cloud.firestore {
         && (items.size() < 4 || isValidNodeId(items[3]));
     }
 
+    function isValidClassPasscode(data, classId) {
+      return data.keys().hasAll(['classId', 'passcode', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['classId', 'passcode', 'updatedBy', 'updatedAt'])
+        && isValidClassId(data.classId)
+        && data.classId == classId
+        && data.passcode is string
+        && data.passcode.size() >= 1
+        && data.passcode.size() <= 16
+        && data.updatedBy is string
+        && data.updatedBy.size() <= 128
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
     function isValidClassAccess(data, accessId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'classId', 'passcode', 'grantedAt'])
         && data.keys().hasOnly(['uid', 'email', 'displayName', 'classId', 'passcode', 'grantedAt'])
@@ -91,9 +111,10 @@ service cloud.firestore {
         && isValidClassId(data.classId)
         && accessId == request.auth.uid + '_' + data.classId
         && data.passcode is string
+        && data.passcode.size() >= 1
         && data.passcode.size() <= 16
-        && data.passcode == expectedPasscode(data.classId)
-        && data.grantedAt == request.time;
+        && data.grantedAt == request.time
+        && data.passcode == expectedPasscode(data.classId);
     }
 
     function isValidClassTree(data, classId) {
@@ -113,6 +134,20 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'username', 'characterName', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'characterName', 'updatedAt'])
+        && data.uid is string
+        && data.uid.size() <= 128
+        && data.uid == uid
+        && data.uid == request.auth.uid
+        && data.username is string
+        && data.username.size() <= 32
+        && data.characterName is string
+        && data.characterName.size() <= 40
+        && data.updatedAt == request.time;
+    }
+
     function existingPoints() {
       return 'points' in existing() ? existing().points : existing().unlockedIds.size();
     }
@@ -127,6 +162,21 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidAdminId(adminId);
       allow update: if false;
       allow delete: if isAdmin() && isValidAdminId(adminId) && adminId != 'joaon.JF61@gmail.com';
+    }
+
+    match /classPasscodes/{classId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(classId)
+        && isValidClassId(classId)
+        && isValidClassPasscode(incoming(), classId);
+      allow update: if isAdmin()
+        && isValidId(classId)
+        && isValidClassId(classId)
+        && isValidClassPasscode(incoming(), classId)
+        && incoming().classId == existing().classId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['passcode', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
     }
 
     match /classAccess/{accessId} {
@@ -169,6 +219,22 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['points', 'unlockedIds', 'updatedBy', 'updatedAt'])) ||
           (hasClassAccess(classId) && incoming().points == existingPoints() && incoming().diff(existing()).affectedKeys().hasOnly(['unlockedIds', 'points', 'updatedBy', 'updatedAt']))
         );
+      allow delete: if false;
+    }
+
+    match /userProfiles/{uid} {
+      allow get: if isEmailVerified() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isEmailVerified()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidUserProfile(incoming(), uid);
+      allow update: if isEmailVerified()
+        && isValidId(uid)
+        && uid == request.auth.uid
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'characterName', 'updatedAt']);
       allow delete: if false;
     }
   }

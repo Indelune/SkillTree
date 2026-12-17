@@ -1,23 +1,28 @@
-import React, { useState } from 'react';
-import { Minus, Plus, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Eye, EyeOff, KeyRound, Minus, Plus, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { CLASSES, CLASS_ORDER, WATCHER_TAB } from '../data/classes';
 import {
   AdminRecord,
   ClassAccessRecord,
   ClassId,
+  PasscodesMap,
   PointsMap,
   UnlockedSkillsMap,
+  UserProfile,
 } from '../types/skillTree';
 
 interface WatcherAdminPanelProps {
   pointsMap: PointsMap;
   unlockedMap: UnlockedSkillsMap;
+  passcodesMap: PasscodesMap;
   accessRecords: ClassAccessRecord[];
+  userProfilesMap: Record<string, UserProfile>;
   adminRecords: AdminRecord[];
   currentUserEmail: string | null;
   currentUserUid: string;
   onAdjustPartyPoints: (delta: 1 | -1) => void;
   onAdjustClassPoints: (classId: ClassId, delta: 1 | -1) => void;
+  onSaveClassPasscode: (classId: ClassId, passcode: string) => Promise<void>;
   onRevokeClassAccess: (accessId: string) => void;
   onGrantAdmin: (identifier: string) => Promise<void>;
   onRevokeAdmin: (adminId: string) => void;
@@ -26,18 +31,59 @@ interface WatcherAdminPanelProps {
 export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
   pointsMap,
   unlockedMap,
+  passcodesMap,
   accessRecords,
+  userProfilesMap,
   adminRecords,
   currentUserEmail,
   currentUserUid,
   onAdjustPartyPoints,
   onAdjustClassPoints,
+  onSaveClassPasscode,
   onRevokeClassAccess,
   onGrantAdmin,
   onRevokeAdmin,
 }) => {
   const [newAdminId, setNewAdminId] = useState('');
   const [adminSubmitting, setAdminSubmitting] = useState(false);
+
+  const [passcodeDrafts, setPasscodeDrafts] = useState<Record<ClassId, string>>({
+    cleric: passcodesMap.cleric ?? '',
+    fighter: passcodesMap.fighter ?? '',
+    artificer: passcodesMap.artificer ?? '',
+    bard: passcodesMap.bard ?? '',
+    barbarian: passcodesMap.barbarian ?? '',
+  });
+  const [revealedPasscodes, setRevealedPasscodes] = useState<Record<ClassId, boolean>>({
+    cleric: false,
+    fighter: false,
+    artificer: false,
+    bard: false,
+    barbarian: false,
+  });
+  const [savingClassPasscode, setSavingClassPasscode] = useState<ClassId | null>(null);
+
+  useEffect(() => {
+    setPasscodeDrafts((prev) => ({
+      cleric: passcodesMap.cleric ?? prev.cleric,
+      fighter: passcodesMap.fighter ?? prev.fighter,
+      artificer: passcodesMap.artificer ?? prev.artificer,
+      bard: passcodesMap.bard ?? prev.bard,
+      barbarian: passcodesMap.barbarian ?? prev.barbarian,
+    }));
+  }, [passcodesMap]);
+
+  const handleSavePasscode = async (classId: ClassId) => {
+    const trimmed = passcodeDrafts[classId].trim();
+    if (!trimmed || trimmed.length > 16 || savingClassPasscode) return;
+    if (trimmed === passcodesMap[classId]) return;
+    setSavingClassPasscode(classId);
+    try {
+      await onSaveClassPasscode(classId, trimmed);
+    } finally {
+      setSavingClassPasscode(null);
+    }
+  };
 
   const handleAddAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,7 +122,7 @@ export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
                 Watcher Command
               </h2>
               <p className="text-xs text-slate-400">
-                Control Spiritual Level points for the entire party or individual classes, and manage account access.
+                Control Spiritual Level points, update class passwords, and manage account access.
               </p>
             </div>
           </div>
@@ -101,12 +147,22 @@ export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
           </div>
         </div>
 
-        {/* Individual Class Point Controls */}
-        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        {/* Individual Class Point & Password Controls */}
+        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {CLASS_ORDER.map((classId) => {
             const cls = CLASSES[classId];
             const pts = pointsMap[classId] ?? 0;
             const spent = unlockedMap[classId]?.length ?? 0;
+            const savedCode = passcodesMap[classId];
+            const draftCode = passcodeDrafts[classId] ?? '';
+            const trimmedDraft = draftCode.trim();
+            const isRevealed = revealedPasscodes[classId];
+            const isSaving = savingClassPasscode === classId;
+            const canSavePasscode =
+              !savingClassPasscode &&
+              trimmedDraft.length >= 1 &&
+              trimmedDraft.length <= 16 &&
+              trimmedDraft !== savedCode;
 
             return (
               <div
@@ -143,7 +199,7 @@ export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
                     disabled={pts <= 0}
                     onClick={() => onAdjustClassPoints(classId, -1)}
                     aria-label={`Remove 1 point from ${cls.name}`}
-                    className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#0A0D12] text-slate-200 border border-white/10 hover:border-white/25 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#0A0D12] text-slate-200 border border-white/10 hover:border-white/25 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Minus className="w-3.5 h-3.5" />
                     1 Pt
@@ -153,12 +209,83 @@ export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
                     disabled={pts >= 4}
                     onClick={() => onAdjustClassPoints(classId, 1)}
                     aria-label={`Give 1 point to ${cls.name}`}
-                    className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-slate-950 disabled:opacity-35 disabled:cursor-not-allowed transition-opacity cursor-pointer"
+                    className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-slate-950 disabled:opacity-35 disabled:cursor-not-allowed transition-opacity cursor-pointer whitespace-nowrap shrink-0"
                     style={{ backgroundColor: cls.accent }}
                   >
                     <Plus className="w-3.5 h-3.5" />
                     1 Pt
                   </button>
+                </div>
+
+                <div className="pt-3 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label
+                      htmlFor={`class-passcode-${classId}`}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400"
+                    >
+                      <KeyRound className="w-3 h-3" style={{ color: cls.accent }} />
+                      Class Password
+                    </label>
+                    <span className="text-[10px] font-mono-tabular text-slate-500">
+                      {savedCode ? 'Custom' : 'Default'}
+                    </span>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleSavePasscode(classId);
+                    }}
+                    className="flex items-center gap-2"
+                  >
+                    <div className="relative flex-1 min-w-0">
+                      <input
+                        id={`class-passcode-${classId}`}
+                        type={isRevealed ? 'text' : 'password'}
+                        value={draftCode}
+                        onChange={(e) =>
+                          setPasscodeDrafts((prev) => ({
+                            ...prev,
+                            [classId]: e.target.value,
+                          }))
+                        }
+                        maxLength={16}
+                        autoComplete="off"
+                        placeholder={savedCode ? 'Enter password' : 'Default active — set new'}
+                        aria-label={`${cls.name} class password`}
+                        className="w-full rounded-md border border-white/12 bg-[#0A0D12] px-2.5 py-1.5 pr-8 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-white/40 font-mono-tabular"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRevealedPasscodes((prev) => ({
+                            ...prev,
+                            [classId]: !prev[classId],
+                          }))
+                        }
+                        aria-label={
+                          isRevealed
+                            ? `Hide ${cls.name} password`
+                            : `Show ${cls.name} password`
+                        }
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-0.5 cursor-pointer"
+                      >
+                        {isRevealed ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!canSavePasscode}
+                      className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#0A0D12] text-slate-100 border border-white/12 hover:border-white/30 hover:bg-[#171E2C] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {isSaving ? 'Saving...' : 'Save'}
+                    </button>
+                  </form>
                 </div>
               </div>
             );
@@ -187,6 +314,13 @@ export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
             ) : (
               accessRecords.map((record) => {
                 const cls = CLASSES[record.classId];
+                const profile = userProfilesMap[record.uid];
+                const primaryName =
+                  profile?.characterName ||
+                  profile?.username ||
+                  record.displayName ||
+                  'Player';
+
                 return (
                   <div
                     key={record.id}
@@ -194,7 +328,12 @@ export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-slate-100 truncate">
-                        {record.displayName || 'Player'}
+                        {primaryName}
+                        {profile?.username && (
+                          <span className="text-slate-300 font-normal">
+                            {' · '}@{profile.username}
+                          </span>
+                        )}
                         <span className="text-slate-400 font-normal">
                           {' · '}
                           {record.email || record.uid}
@@ -238,6 +377,7 @@ export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
                 type="text"
                 value={newAdminId}
                 onChange={(e) => setNewAdminId(e.target.value)}
+                maxLength={128}
                 placeholder="Account email or Firebase UID"
                 aria-label="Account email or Firebase UID"
                 className="flex-1 min-w-0 rounded-lg border border-white/12 bg-[#0A0D12] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-white/40"
