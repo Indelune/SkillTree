@@ -35,6 +35,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
   }, [classDef.nodes]);
 
   const isRevealedByTree = (node: SkillNode): boolean => {
+    if (node.level > maxPoints) return false;
     if (node.requires.length === 0) return true;
     return node.requires.some((reqId) => unlockedSet.has(reqId));
   };
@@ -63,14 +64,15 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
   const visibleLevels = useMemo(() => {
     const levels = new Set<number>();
     for (const node of classDef.nodes) {
-      if (unlockedSet.has(node.id) || isRevealedByTree(node)) {
+      if (node.level <= maxPoints && isRevealedByTree(node)) {
         levels.add(node.level);
       }
     }
     return levels;
-  }, [classDef.nodes, unlockedSet]);
+  }, [classDef.nodes, unlockedSet, maxPoints]);
 
   const getSharedFeatState = (feat: SharedFeat): DotState => {
+    if (feat.level > maxPoints) return 'locked';
     if (unlockedLevels.has(feat.level)) return 'unlocked';
     if (feat.level === 1 || unlockedLevels.has(feat.level - 1)) return 'available';
     return 'locked';
@@ -134,35 +136,31 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                       }}
                     />
 
-                    <div
-                      className={`flex flex-col items-center transition-[opacity,transform] duration-500 ${
-                        isHiddenInFog
-                          ? 'opacity-0 scale-90 pointer-events-none'
-                          : 'opacity-100 scale-100'
-                      }`}
-                    >
-                      <span className="mb-2 text-[11px] font-mono-tabular text-slate-500">
-                        Level {feat.level}
-                      </span>
+                    {isHiddenInFog ? (
+                      <div aria-hidden="true" className="w-24 h-[92px]" />
+                    ) : (
+                      <div className="flex flex-col items-center transition-[opacity,transform] duration-500 opacity-100 scale-100">
+                        <span className="mb-2 text-[11px] font-mono-tabular text-slate-500">
+                          Level {feat.level}
+                        </span>
 
-                      <SigilDot
-                        label={feat.name}
-                        sigilSrc={feat.sigilUrl}
-                        state={featState}
-                        accentColor={classDef.accent}
-                        accentGlow={classDef.accentGlow}
-                        size="md"
-                        onClick={() => {
-                          // Shared feats unlock automatically with level progression
-                        }}
-                        onHoverStart={() => {
-                          if (!isHiddenInFog) setHoveredId(feat.id);
-                        }}
-                        onHoverEnd={() =>
-                          setHoveredId((prev) => (prev === feat.id ? null : prev))
-                        }
-                      />
-                    </div>
+                        <SigilDot
+                          label={feat.name}
+                          sigilSrc={feat.sigilUrl}
+                          state={featState}
+                          accentColor={classDef.accent}
+                          accentGlow={classDef.accentGlow}
+                          size="md"
+                          onClick={() => {
+                            // Shared feats unlock automatically with level progression
+                          }}
+                          onHoverStart={() => setHoveredId(feat.id)}
+                          onHoverEnd={() =>
+                            setHoveredId((prev) => (prev === feat.id ? null : prev))
+                          }
+                        />
+                      </div>
+                    )}
 
                     {/* Conditional Tooltip for Shared Aura Feat */}
                     {isHovered && (
@@ -250,7 +248,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                   if (!parent) return null;
 
                   const parentUnlocked = unlockedSet.has(parent.id);
-                  if (!parentUnlocked) return null;
+                  if (!parentUnlocked || !isRevealedByTree(node)) return null;
 
                   const nodeUnlocked = unlockedSet.has(node.id);
                   const bothUnlocked = parentUnlocked && nodeUnlocked;
@@ -323,38 +321,32 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                     }}
                   />
 
-                  <div
-                    className={`absolute -translate-x-1/2 z-10 transition-[opacity,transform] duration-500 ${
-                      node.isKeystone ? '-translate-y-[32px]' : '-translate-y-[28px]'
-                    } ${
-                      isHiddenInFog
-                        ? 'opacity-0 scale-90 pointer-events-none'
-                        : 'opacity-100 scale-100'
-                    }`}
-                    style={{
-                      left: `${leftPct}%`,
-                      top: `${topPct}%`,
-                    }}
-                  >
-                    <SigilDot
-                      label={node.name}
-                      sigilSrc={node.sigilUrl}
-                      state={state}
-                      accentColor={classDef.accent}
-                      accentGlow={classDef.accentGlow}
-                      size={node.isKeystone ? 'lg' : 'md'}
-                      isKeystone={node.isKeystone}
-                      onClick={() => {
-                        if (!isHiddenInFog) onToggleNode(node);
+                  {!isHiddenInFog && (
+                    <div
+                      className={`absolute -translate-x-1/2 z-10 transition-[opacity,transform] duration-500 ${
+                        node.isKeystone ? '-translate-y-[32px]' : '-translate-y-[28px]'
+                      } opacity-100 scale-100`}
+                      style={{
+                        left: `${leftPct}%`,
+                        top: `${topPct}%`,
                       }}
-                      onHoverStart={() => {
-                        if (!isHiddenInFog) setHoveredId(node.id);
-                      }}
-                      onHoverEnd={() =>
-                        setHoveredId((prev) => (prev === node.id ? null : prev))
-                      }
-                    />
-                  </div>
+                    >
+                      <SigilDot
+                        label={node.name}
+                        sigilSrc={node.sigilUrl}
+                        state={state}
+                        accentColor={classDef.accent}
+                        accentGlow={classDef.accentGlow}
+                        size={node.isKeystone ? 'lg' : 'md'}
+                        isKeystone={node.isKeystone}
+                        onClick={() => onToggleNode(node)}
+                        onHoverStart={() => setHoveredId(node.id)}
+                        onHoverEnd={() =>
+                          setHoveredId((prev) => (prev === node.id ? null : prev))
+                        }
+                      />
+                    </div>
+                  )}
                 </React.Fragment>
               );
             })}
@@ -362,14 +354,31 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
             {/* Tier-band fog curtain over completely unreached upper tree area */}
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-0 top-0 h-[72%] transition-opacity duration-700 ${
-                visibleLevels.has(2) ? 'opacity-0' : 'opacity-100'
+              className={`pointer-events-none absolute inset-x-0 top-0 transition-opacity duration-700 ${
+                visibleLevels.has(2)
+                  ? 'h-[72%] opacity-0'
+                  : visibleLevels.has(1)
+                    ? 'h-[72%] opacity-100'
+                    : 'h-full opacity-100'
               }`}
               style={{
                 background:
                   'linear-gradient(to bottom, rgba(10, 13, 18, 0.92) 0%, rgba(17, 24, 39, 0.78) 55%, transparent 100%)',
               }}
             />
+
+            {maxPoints <= 0 && (
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-6">
+                <div className="rounded-lg border border-white/10 bg-[#121721]/90 backdrop-blur-sm px-5 py-3.5 text-center max-w-sm">
+                  <p className="font-display text-sm font-semibold text-slate-200">
+                    Shrouded in Fog
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Your Level 1 perks will appear once the Watcher grants you a Spiritual Point.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Live Conditional Hover Tooltip */}
             {hoveredTreeNode && tooltipLayout && isRevealedByTree(hoveredTreeNode) && (
