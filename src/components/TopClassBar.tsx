@@ -23,16 +23,19 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
 }) => {
   return (
     <header className="w-full border-b border-white/[0.08] bg-[#0D1119]/95 backdrop-blur-sm">
-      <div className="max-w-[1360px] mx-auto px-6 py-4 flex flex-col md:flex-row items-center justify-between gap-6">
+      <div className="max-w-[1360px] mx-auto px-6 py-4 flex flex-col md:grid md:grid-cols-[1fr_auto_1fr] items-center gap-5 md:gap-6">
         {/* Left: Single-element display title */}
-        <div className="shrink-0">
+        <div className="md:justify-self-start shrink-0">
           <h1 className="font-display text-lg font-bold tracking-wider text-slate-100 whitespace-nowrap">
             Spiritual Levels
           </h1>
         </div>
 
-        {/* Center: Class Selection Dots (Cleric, Fighter, Artificer, Bard, Barbarian) */}
-        <nav aria-label="Class selection" className="flex items-start justify-center gap-5 sm:gap-8 flex-wrap">
+        {/* Center: Class Selection Dots (strictly centered in equal-track grid) */}
+        <nav
+          aria-label="Class selection"
+          className="md:justify-self-center flex items-start justify-center gap-4 sm:gap-7 flex-wrap"
+        >
           {CLASS_ORDER.map((classId) => {
             const cls = CLASSES[classId];
             const isActive = activeClass === classId;
@@ -40,7 +43,10 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
             const unlockedCount = unlockedMap[classId]?.length ?? 0;
 
             return (
-              <div key={classId} className="relative flex flex-col items-center">
+              <div
+                key={classId}
+                className="relative flex flex-col items-center w-[68px] shrink-0"
+              >
                 <SigilDot
                   label={cls.name}
                   subLabel={hasAccess ? `${unlockedCount}/4` : 'Locked'}
@@ -51,20 +57,20 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
                   size="md"
                   onClick={() => onSelectClass(classId)}
                 />
-                {isActive && (
-                  <div
-                    aria-hidden="true"
-                    className="mt-1.5 w-6 h-0.5 rounded-full transition-all duration-200"
-                    style={{ backgroundColor: cls.accent }}
-                  />
-                )}
+                <div
+                  aria-hidden="true"
+                  className={`mt-1.5 w-6 h-0.5 rounded-full transition-opacity duration-200 ${
+                    isActive ? 'opacity-100' : 'opacity-0'
+                  }`}
+                  style={{ backgroundColor: cls.accent }}
+                />
               </div>
             );
           })}
         </nav>
 
         {/* Right: Active class info + sign-out */}
-        <div className="flex items-center justify-end gap-4 min-w-[160px] shrink-0">
+        <div className="md:justify-self-end flex items-center justify-end gap-4 shrink-0">
           <div className="hidden lg:block text-right">
             <p
               className="text-xs font-medium tracking-wide"
