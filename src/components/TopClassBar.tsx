@@ -1,26 +1,37 @@
 import React from 'react';
 import { LogOut } from 'lucide-react';
-import { CLASSES, CLASS_ORDER } from '../data/classes';
-import { ClassId, UnlockedSkillsMap } from '../types/skillTree';
+import { CLASSES, CLASS_ORDER, WATCHER_TAB } from '../data/classes';
+import { ClassId, PointsMap, TopTabId, UnlockedSkillsMap } from '../types/skillTree';
 import { SigilDot } from './SigilDot';
 
 interface TopClassBarProps {
-  activeClass: ClassId;
+  activeTab: TopTabId;
   unlockedMap: UnlockedSkillsMap;
+  pointsMap: PointsMap;
   authorizedClasses: Record<ClassId, boolean>;
+  isAdmin: boolean;
   userEmail?: string | null;
-  onSelectClass: (classId: ClassId) => void;
+  onSelectTab: (tab: TopTabId) => void;
   onSignOut?: () => void;
 }
 
 export const TopClassBar: React.FC<TopClassBarProps> = ({
-  activeClass,
+  activeTab,
   unlockedMap,
+  pointsMap,
   authorizedClasses,
+  isAdmin,
   userEmail,
-  onSelectClass,
+  onSelectTab,
   onSignOut,
 }) => {
+  const activeTitle =
+    activeTab === 'watcher' ? WATCHER_TAB.name : CLASSES[activeTab].name;
+  const activeEpithet =
+    activeTab === 'watcher' ? WATCHER_TAB.epithet : CLASSES[activeTab].epithet;
+  const activeAccent =
+    activeTab === 'watcher' ? WATCHER_TAB.accent : CLASSES[activeTab].accent;
+
   return (
     <header className="w-full border-b border-white/[0.08] bg-[#0D1119]/95 backdrop-blur-sm">
       <div className="max-w-[1360px] mx-auto px-6 py-4 flex flex-col md:grid md:grid-cols-[1fr_auto_1fr] items-center gap-5 md:gap-6">
@@ -31,31 +42,32 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
           </h1>
         </div>
 
-        {/* Center: Class Selection Dots (strictly centered in equal-track grid) */}
+        {/* Center: 5 Class Selection Dots + 6th Watcher Admin Dot */}
         <nav
-          aria-label="Class selection"
-          className="md:justify-self-center flex items-start justify-center gap-4 sm:gap-7 flex-wrap"
+          aria-label="Class and Watcher selection"
+          className="md:justify-self-center flex items-start justify-center gap-3 sm:gap-5 flex-wrap"
         >
           {CLASS_ORDER.map((classId) => {
             const cls = CLASSES[classId];
-            const isActive = activeClass === classId;
-            const hasAccess = authorizedClasses[classId];
+            const isActive = activeTab === classId;
+            const hasAccess = authorizedClasses[classId] || isAdmin;
             const unlockedCount = unlockedMap[classId]?.length ?? 0;
+            const availablePoints = pointsMap[classId] ?? 0;
 
             return (
               <div
                 key={classId}
-                className="relative flex flex-col items-center w-[68px] shrink-0"
+                className="relative flex flex-col items-center w-[66px] shrink-0"
               >
                 <SigilDot
                   label={cls.name}
-                  subLabel={hasAccess ? `${unlockedCount}/4` : 'Locked'}
+                  subLabel={hasAccess ? `${unlockedCount}/${availablePoints}` : 'Locked'}
                   sigilSrc={cls.sigilUrl}
                   state={isActive ? 'active-class' : 'inactive-class'}
                   accentColor={cls.accent}
                   accentGlow={cls.accentGlow}
                   size="md"
-                  onClick={() => onSelectClass(classId)}
+                  onClick={() => onSelectTab(classId)}
                 />
                 <div
                   aria-hidden="true"
@@ -67,19 +79,52 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
               </div>
             );
           })}
+
+          <div
+            aria-hidden="true"
+            className="hidden sm:block h-12 w-px bg-white/10 self-start mt-1 mx-0.5"
+          />
+
+          {/* 6th Dot: The Watcher (Admin Tab) */}
+          <div className="relative flex flex-col items-center w-[66px] shrink-0">
+            <SigilDot
+              label={WATCHER_TAB.name}
+              subLabel={isAdmin ? 'Admin' : 'Locked'}
+              sigilSrc={WATCHER_TAB.sigilUrl}
+              sigilBackdrop="dark-obsidian"
+              state={
+                activeTab === 'watcher'
+                  ? 'active-class'
+                  : isAdmin
+                    ? 'inactive-class'
+                    : 'locked'
+              }
+              accentColor={WATCHER_TAB.accent}
+              accentGlow={WATCHER_TAB.accentGlow}
+              size="md"
+              onClick={() => onSelectTab('watcher')}
+            />
+            <div
+              aria-hidden="true"
+              className={`mt-1.5 w-6 h-0.5 rounded-full transition-opacity duration-200 ${
+                activeTab === 'watcher' ? 'opacity-100' : 'opacity-0'
+              }`}
+              style={{ backgroundColor: WATCHER_TAB.accent }}
+            />
+          </div>
         </nav>
 
-        {/* Right: Active class info + sign-out */}
+        {/* Right: Active tab info + sign-out */}
         <div className="md:justify-self-end flex items-center justify-end gap-4 shrink-0">
           <div className="hidden lg:block text-right">
             <p
               className="text-xs font-medium tracking-wide"
-              style={{ color: CLASSES[activeClass].accent }}
+              style={{ color: activeAccent }}
             >
-              {CLASSES[activeClass].name}
+              {activeTitle}
             </p>
             <p className="text-xs text-slate-400 whitespace-nowrap">
-              {CLASSES[activeClass].epithet}
+              {activeEpithet}
             </p>
           </div>
 

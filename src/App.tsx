@@ -1,31 +1,36 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
+  collection,
   deleteDoc,
   doc,
-  getDoc,
+  limit,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
-import { Lock, LogIn, RotateCcw, Unlock } from 'lucide-react';
-import { CLASSES, CLASS_ORDER } from './data/classes';
-import { ClassId, SkillNode, UnlockedSkillsMap } from './types/skillTree';
+import { Lock, LogIn, RotateCcw, ShieldAlert, Unlock } from 'lucide-react';
+import { CLASSES, CLASS_ORDER, WATCHER_TAB } from './data/classes';
+import {
+  AdminRecord,
+  ClassAccessRecord,
+  ClassId,
+  PointsMap,
+  SkillNode,
+  TopTabId,
+  UnlockedSkillsMap,
+} from './types/skillTree';
 import { TopClassBar } from './components/TopClassBar';
 import { SkillTreeCanvas } from './components/SkillTreeCanvas';
 import { ClassPasscodeGate } from './components/ClassPasscodeGate';
+import { WatcherAdminPanel } from './components/WatcherAdminPanel';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 
-const STORAGE_ACTIVE_CLASS_KEY = 'spiritual-levels-active-class-v1';
-
-const CLASS_PASSWORDS: Record<ClassId, string> = {
-  cleric: '1111',
-  fighter: '2222',
-  artificer: '3333',
-  bard: '4444',
-  barbarian: '5555',
-};
+const STORAGE_ACTIVE_TAB_KEY = 'spiritual-levels-active-tab-v1';
+const OWNER_ADMIN_EMAIL = 'joaon.JF61@gmail.com';
 
 function createEmptyUnlockedMap(): UnlockedSkillsMap {
   return {
@@ -34,6 +39,16 @@ function createEmptyUnlockedMap(): UnlockedSkillsMap {
     artificer: [],
     bard: [],
     barbarian: [],
+  };
+}
+
+function createEmptyPointsMap(): PointsMap {
+  return {
+    cleric: 0,
+    fighter: 0,
+    artificer: 0,
+    bard: 0,
+    barbarian: 0,
   };
 }
 
@@ -48,10 +63,14 @@ function createEmptyAuthorizedMap(): Record<ClassId, boolean> {
 }
 
 /**
- * Keeps only unlocked nodes that remain reachable from at least one root node,
- * and enforces at most one unlocked feat per level (1..4).
+ * Keeps only unlocked nodes that remain reachable from a root node,
+ * have at most one unlocked feat per level, and do not exceed maxPoints.
  */
-function sanitizeUnlockedNodes(nodes: SkillNode[], unlockedIds: string[]): string[] {
+function sanitizeUnlockedNodes(
+  nodes: SkillNode[],
+  unlockedIds: string[],
+  maxPoints: number
+): string[] {
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   const seenLevels = new Set<number>();
   const singlePerLevel: string[] = [];
@@ -59,6 +78,7 @@ function sanitizeUnlockedNodes(nodes: SkillNode[], unlockedIds: string[]): strin
   for (const id of unlockedIds) {
     const node = nodeMap.get(id);
     if (!node) continue;
+    if (node.level > maxPoints) continue;
     if (seenLevels.has(node.level)) continue;
     seenLevels.add(node.level);
     singlePerLevel.push(id);
@@ -98,10 +118,10 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(false);
   const [fatalError, setFatalError] = useState<Error | null>(null);
 
-  const [activeClass, setActiveClass] = useState<ClassId>(() => {
+  const [activeTab, setActiveTab] = useState<TopTabId>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_ACTIVE_CLASS_KEY) as ClassId | null;
-      if (saved && CLASS_ORDER.includes(saved)) {
+      const saved = localStorage.getItem(STORAGE_ACTIVE_TAB_KEY) as TopTabId | null;
+      if (saved && (saved === 'watcher' || CLASS_ORDER.includes(saved))) {
         return saved;
       }
     } catch {
@@ -113,11 +133,16 @@ export default function App() {
   const [authorizedClasses, setAuthorizedClasses] = useState<Record<ClassId, boolean>>(
     createEmptyAuthorizedMap
   );
-  const [checkingAccess, setCheckingAccess] = useState(false);
+  const [accessLoaded, setAccessLoaded] = useState(false);
   const [passcodeSubmitting, setPasscodeSubmitting] = useState(false);
   const [passcodeError, setPasscodeError] = useState<string | null>(null);
 
+  // Admin state (checked via owner email + live /admins/{uid|email} docs)
+  const [uidIsAdminDoc, setUidIsAdminDoc] = useState(false);
+  const [emailIsAdminDoc, setEmailIsAdminDoc] = useState(false);
+
   const [unlockedMap, setUnlockedMap] = useState<UnlockedSkillsMap>(createEmptyUnlockedMap);
+  const [pointsMap, setPointsMap] = useState<PointsMap>(createEmptyPointsMap);
   const existingDocsRef = useRef<Record<ClassId, boolean>>({
     cleric: false,
     fighter: false,
@@ -126,25 +151,32 @@ export default function App() {
     barbarian: false,
   });
 
+  // Watcher Admin panel live data
+  const [accessRecords, setAccessRecords] = useState<ClassAccessRecord[]>([]);
+  const [adminRecords, setAdminRecords] = useState<AdminRecord[]>([]);
+
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Throw fatal Firestore errors during render so ErrorBoundary catches them
   if (fatalError) {
     throw fatalError;
   }
 
+  const isAdmin =
+    Boolean(user && user.emailVerified) &&
+    (user?.email === OWNER_ADMIN_EMAIL || uidIsAdminDoc || emailIsAdminDoc);
+
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_ACTIVE_CLASS_KEY, activeClass);
+      localStorage.setItem(STORAGE_ACTIVE_TAB_KEY, activeTab);
     } catch {
       // Ignore storage errors
     }
     setPasscodeError(null);
-  }, [activeClass]);
+  }, [activeTab]);
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 3200);
+    const timer = window.setTimeout(() => setNotice(null), 3500);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -156,53 +188,100 @@ export default function App() {
       if (!nextUser) {
         setAuthorizedClasses(createEmptyAuthorizedMap());
         setUnlockedMap(createEmptyUnlockedMap());
+        setPointsMap(createEmptyPointsMap());
+        setAccessRecords([]);
+        setAdminRecords([]);
+        setUidIsAdminDoc(false);
+        setEmailIsAdminDoc(false);
+        setAccessLoaded(false);
       }
     });
     return unsubscribe;
   }, []);
 
-  // Load which classes the signed-in user has already unlocked via password
+  // Live check for whether signed-in user is in /admins by UID or email
   useEffect(() => {
     if (!authReady || !user) return;
-    let cancelled = false;
-    setCheckingAccess(true);
 
-    const loadAccess = async () => {
-      try {
-        const results = await Promise.all(
-          CLASS_ORDER.map(async (classId) => {
-            const path = `classAccess/${user.uid}_${classId}`;
+    const unsubs: Array<() => void> = [];
+
+    const uidPath = `admins/${user.uid}`;
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'admins', user.uid),
+        (snap) => setUidIsAdminDoc(snap.exists()),
+        (err) => {
+          try {
+            handleFirestoreError(err, OperationType.GET, uidPath);
+          } catch (wrapped) {
+            setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+          }
+        }
+      )
+    );
+
+    if (user.email) {
+      const emailPath = `admins/${user.email}`;
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'admins', user.email),
+          (snap) => setEmailIsAdminDoc(snap.exists()),
+          (err) => {
             try {
-              const snap = await getDoc(doc(db, 'classAccess', `${user.uid}_${classId}`));
-              return [classId, snap.exists()] as const;
-            } catch (err) {
-              handleFirestoreError(err, OperationType.GET, path);
+              handleFirestoreError(err, OperationType.GET, emailPath);
+            } catch (wrapped) {
+              setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
             }
-          })
-        );
-        if (cancelled) return;
-        const nextAuth = createEmptyAuthorizedMap();
-        for (const [classId, hasAccess] of results) {
-          nextAuth[classId] = hasAccess;
-        }
-        setAuthorizedClasses(nextAuth);
-      } catch (err) {
-        if (!cancelled) {
-          setFatalError(err instanceof Error ? err : new Error(String(err)));
-        }
-      } finally {
-        if (!cancelled) setCheckingAccess(false);
-      }
-    };
+          }
+        )
+      );
+    }
 
-    void loadAccess();
     return () => {
-      cancelled = true;
+      for (const u of unsubs) u();
     };
   }, [authReady, user]);
 
-  // Real-time Firestore listeners for classes the user has unlocked with a password
-  const authorizedKey = CLASS_ORDER.map((id) => (authorizedClasses[id] ? '1' : '0')).join('');
+  // Real-time listeners for user's own 5 /classAccess docs (instant revocation if Watcher removes access)
+  useEffect(() => {
+    if (!authReady || !user) return;
+    setAccessLoaded(false);
+
+    const seen = new Set<ClassId>();
+    const unsubs = CLASS_ORDER.map((classId) => {
+      const accessId = `${user.uid}_${classId}`;
+      const path = `classAccess/${accessId}`;
+      return onSnapshot(
+        doc(db, 'classAccess', accessId),
+        (snap) => {
+          setAuthorizedClasses((prev) => ({
+            ...prev,
+            [classId]: snap.exists(),
+          }));
+          seen.add(classId);
+          if (seen.size === CLASS_ORDER.length) {
+            setAccessLoaded(true);
+          }
+        },
+        (err) => {
+          try {
+            handleFirestoreError(err, OperationType.GET, path);
+          } catch (wrapped) {
+            setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+          }
+        }
+      );
+    });
+
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, [authReady, user]);
+
+  // Real-time listeners for /classTrees/{classId} where user has access OR isAdmin
+  const authorizedKey = CLASS_ORDER.map((id) =>
+    authorizedClasses[id] || isAdmin ? '1' : '0'
+  ).join('');
 
   useEffect(() => {
     if (!authReady || !user) return;
@@ -210,7 +289,7 @@ export default function App() {
     const unsubscribers: Array<() => void> = [];
 
     for (const classId of CLASS_ORDER) {
-      if (!authorizedClasses[classId]) continue;
+      if (!authorizedClasses[classId] && !isAdmin) continue;
 
       const docPath = `classTrees/${classId}`;
       const docRef = doc(db, 'classTrees', classId);
@@ -219,16 +298,33 @@ export default function App() {
         (snapshot) => {
           existingDocsRef.current[classId] = snapshot.exists();
           if (snapshot.exists()) {
-            const data = snapshot.data() as { unlockedIds?: string[] };
+            const data = snapshot.data() as {
+              unlockedIds?: string[];
+              points?: number;
+            };
+            const rawIds = Array.isArray(data.unlockedIds) ? data.unlockedIds : [];
+            const pts =
+              typeof data.points === 'number'
+                ? Math.max(0, Math.min(4, data.points))
+                : rawIds.length;
             const validIds = sanitizeUnlockedNodes(
               CLASSES[classId].nodes,
-              Array.isArray(data.unlockedIds) ? data.unlockedIds : []
+              rawIds,
+              pts
             );
+            setPointsMap((prev) => ({
+              ...prev,
+              [classId]: pts,
+            }));
             setUnlockedMap((prev) => ({
               ...prev,
               [classId]: validIds,
             }));
           } else {
+            setPointsMap((prev) => ({
+              ...prev,
+              [classId]: 0,
+            }));
             setUnlockedMap((prev) => ({
               ...prev,
               [classId]: [],
@@ -251,7 +347,73 @@ export default function App() {
         unsub();
       }
     };
-  }, [authReady, user, authorizedKey]);
+  }, [authReady, user, authorizedKey, isAdmin]);
+
+  // Admin-only listeners: all classAccess grants and admin accounts
+  useEffect(() => {
+    if (!authReady || !user || !isAdmin) {
+      setAccessRecords([]);
+      setAdminRecords([]);
+      return;
+    }
+
+    const accessQuery = query(collection(db, 'classAccess'), limit(100));
+    const unsubAccess = onSnapshot(
+      accessQuery,
+      (snapshot) => {
+        const list: ClassAccessRecord[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Partial<ClassAccessRecord>;
+          if (data.classId && CLASS_ORDER.includes(data.classId)) {
+            list.push({
+              id: docSnap.id,
+              uid: data.uid ?? '',
+              email: data.email ?? '',
+              displayName: data.displayName ?? '',
+              classId: data.classId,
+            });
+          }
+        });
+        list.sort((a, b) => a.classId.localeCompare(b.classId));
+        setAccessRecords(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'classAccess');
+        } catch (wrapped) {
+          setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    );
+
+    const adminsQuery = query(collection(db, 'admins'), limit(50));
+    const unsubAdmins = onSnapshot(
+      adminsQuery,
+      (snapshot) => {
+        const list: AdminRecord[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as { grantedBy?: string };
+          list.push({
+            id: docSnap.id,
+            grantedBy: data.grantedBy,
+          });
+        });
+        setAdminRecords(list);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'admins');
+        } catch (wrapped) {
+          setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+        }
+      }
+    );
+
+    return () => {
+      unsubAccess();
+      unsubAdmins();
+    };
+  }, [authReady, user, isAdmin]);
 
   const handleSignIn = async () => {
     setAuthLoading(true);
@@ -273,29 +435,35 @@ export default function App() {
   };
 
   const handleSubmitPasscode = async (enteredCode: string) => {
-    if (!user) return;
+    if (!user || activeTab === 'watcher') return;
+    const targetClass = activeTab;
     setPasscodeError(null);
-
-    if (enteredCode !== CLASS_PASSWORDS[activeClass]) {
-      setPasscodeError(`Incorrect password for ${CLASSES[activeClass].name}.`);
-      return;
-    }
-
     setPasscodeSubmitting(true);
-    const accessId = `${user.uid}_${activeClass}`;
+
+    const accessId = `${user.uid}_${targetClass}`;
     const accessPath = `classAccess/${accessId}`;
     try {
       await setDoc(doc(db, 'classAccess', accessId), {
         uid: user.uid,
-        classId: activeClass,
+        email: user.email ?? '',
+        displayName: user.displayName ?? 'Player',
+        classId: targetClass,
         passcode: enteredCode,
         grantedAt: serverTimestamp(),
       });
       setAuthorizedClasses((prev) => ({
         ...prev,
-        [activeClass]: true,
+        [targetClass]: true,
       }));
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        msg.includes('permission-denied') ||
+        msg.includes('Missing or insufficient permissions')
+      ) {
+        setPasscodeError(`Incorrect password for ${CLASSES[targetClass].name}.`);
+        return;
+      }
       try {
         handleFirestoreError(err, OperationType.CREATE, accessPath);
       } catch (wrapped) {
@@ -307,19 +475,22 @@ export default function App() {
   };
 
   const handleLockCurrentClass = async () => {
-    if (!user) return;
-    const accessId = `${user.uid}_${activeClass}`;
+    if (!user || activeTab === 'watcher') return;
+    const targetClass = activeTab;
+    const accessId = `${user.uid}_${targetClass}`;
     const accessPath = `classAccess/${accessId}`;
     try {
       await deleteDoc(doc(db, 'classAccess', accessId));
       setAuthorizedClasses((prev) => ({
         ...prev,
-        [activeClass]: false,
+        [targetClass]: false,
       }));
-      setUnlockedMap((prev) => ({
-        ...prev,
-        [activeClass]: [],
-      }));
+      if (!isAdmin) {
+        setUnlockedMap((prev) => ({
+          ...prev,
+          [targetClass]: [],
+        }));
+      }
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.DELETE, accessPath);
@@ -329,22 +500,29 @@ export default function App() {
     }
   };
 
-  const writeClassUnlockedIds = async (classId: ClassId, nextIds: string[]) => {
+  const writeClassTreeState = async (
+    classId: ClassId,
+    nextIds: string[],
+    nextPoints: number
+  ) => {
     if (!user) return;
+    const clampedPoints = Math.max(0, Math.min(4, nextPoints));
+    const sanitized = sanitizeUnlockedNodes(
+      CLASSES[classId].nodes,
+      nextIds,
+      clampedPoints
+    );
     const docPath = `classTrees/${classId}`;
     const docRef = doc(db, 'classTrees', classId);
-    const sanitized = sanitizeUnlockedNodes(CLASSES[classId].nodes, nextIds);
 
-    // Optimistic local state update
-    setUnlockedMap((prev) => ({
-      ...prev,
-      [classId]: sanitized,
-    }));
+    setPointsMap((prev) => ({ ...prev, [classId]: clampedPoints }));
+    setUnlockedMap((prev) => ({ ...prev, [classId]: sanitized }));
 
     try {
       if (!existingDocsRef.current[classId]) {
         await setDoc(docRef, {
           classId,
+          points: clampedPoints,
           unlockedIds: sanitized,
           updatedBy: user.uid,
           createdAt: serverTimestamp(),
@@ -352,6 +530,7 @@ export default function App() {
         });
       } else {
         await updateDoc(docRef, {
+          points: clampedPoints,
           unlockedIds: sanitized,
           updatedBy: user.uid,
           updatedAt: serverTimestamp(),
@@ -366,17 +545,144 @@ export default function App() {
     }
   };
 
-  const currentClassDef = CLASSES[activeClass];
-  const currentUnlocked = unlockedMap[activeClass] ?? [];
-  const hasCurrentClassAccess = authorizedClasses[activeClass];
+  // Watcher Admin: Adjust single class points (+/- 1)
+  const handleAdjustClassPoints = (classId: ClassId, delta: 1 | -1) => {
+    if (!isAdmin) return;
+    const currentPts = pointsMap[classId] ?? 0;
+    const nextPts = Math.max(0, Math.min(4, currentPts + delta));
+    if (nextPts === currentPts) return;
+    void writeClassTreeState(classId, unlockedMap[classId] ?? [], nextPts);
+  };
+
+  // Watcher Admin: Adjust entire party points (+/- 1 across all 5 classes)
+  const handleAdjustPartyPoints = async (delta: 1 | -1) => {
+    if (!user || !isAdmin) return;
+    const batch = writeBatch(db);
+    let hasChanges = false;
+
+    for (const classId of CLASS_ORDER) {
+      const currentPts = pointsMap[classId] ?? 0;
+      const nextPts = Math.max(0, Math.min(4, currentPts + delta));
+      if (nextPts === currentPts) continue;
+      hasChanges = true;
+
+      const sanitized = sanitizeUnlockedNodes(
+        CLASSES[classId].nodes,
+        unlockedMap[classId] ?? [],
+        nextPts
+      );
+      const docRef = doc(db, 'classTrees', classId);
+
+      if (!existingDocsRef.current[classId]) {
+        batch.set(docRef, {
+          classId,
+          points: nextPts,
+          unlockedIds: sanitized,
+          updatedBy: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.update(docRef, {
+          points: nextPts,
+          unlockedIds: sanitized,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    if (!hasChanges) {
+      setNotice(delta > 0 ? 'All classes are already at maximum Level 4.' : 'All classes are already at Level 0.');
+      return;
+    }
+
+    try {
+      await batch.commit();
+      setNotice(delta > 0 ? 'Granted +1 point to every class.' : 'Removed 1 point from every class.');
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.WRITE, 'classTrees');
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  };
+
+  // Watcher Admin: Revoke an account's access to a class
+  const handleRevokeClassAccess = async (accessId: string) => {
+    if (!isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'classAccess', accessId));
+      setNotice('Account class access removed.');
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `classAccess/${accessId}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  };
+
+  // Watcher Admin: Grant admin role by email or UID
+  const handleGrantAdmin = async (identifier: string) => {
+    if (!user || !isAdmin) return;
+    if (!/^[a-zA-Z0-9_\-@.+]{1,128}$/.test(identifier)) {
+      setNotice('Enter a valid email address or Firebase UID.');
+      return;
+    }
+    try {
+      await setDoc(doc(db, 'admins', identifier), {
+        grantedBy: user.email ?? user.uid,
+        grantedAt: serverTimestamp(),
+      });
+      setNotice(`Granted Watcher admin access to ${identifier}.`);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.CREATE, `admins/${identifier}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  };
+
+  // Watcher Admin: Revoke admin role
+  const handleRevokeAdmin = async (adminId: string) => {
+    if (!isAdmin || adminId === OWNER_ADMIN_EMAIL) return;
+    try {
+      await deleteDoc(doc(db, 'admins', adminId));
+      setNotice(`Removed Watcher admin access for ${adminId}.`);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `admins/${adminId}`);
+      } catch (wrapped) {
+        setFatalError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  };
+
+  const activeClassId: ClassId | null = activeTab === 'watcher' ? null : activeTab;
+  const currentClassDef = activeClassId ? CLASSES[activeClassId] : null;
+  const currentUnlocked = activeClassId ? unlockedMap[activeClassId] ?? [] : [];
+  const currentPoints = activeClassId ? pointsMap[activeClassId] ?? 0 : 0;
+  const hasCurrentClassAccess = activeClassId
+    ? authorizedClasses[activeClassId] || isAdmin
+    : false;
 
   const handleToggleNode = (node: SkillNode) => {
-    if (!hasCurrentClassAccess) return;
+    if (!activeClassId || !currentClassDef || !hasCurrentClassAccess) return;
     const isUnlocked = currentUnlocked.includes(node.id);
 
     if (isUnlocked) {
       const remaining = currentUnlocked.filter((id) => id !== node.id);
-      void writeClassUnlockedIds(activeClass, remaining);
+      void writeClassTreeState(activeClassId, remaining, currentPoints);
+      return;
+    }
+
+    if (node.level > currentPoints) {
+      setNotice(
+        `Level ${node.level} requires ${node.level} Spiritual Points from the Watcher (currently ${currentPoints}).`
+      );
       return;
     }
 
@@ -393,16 +699,24 @@ export default function App() {
       currentClassDef.nodes.filter((n) => n.level === node.level).map((n) => n.id)
     );
     const withoutSameLevel = currentUnlocked.filter((id) => !sameLevelIds.has(id));
-    void writeClassUnlockedIds(activeClass, [...withoutSameLevel, node.id]);
+    void writeClassTreeState(
+      activeClassId,
+      [...withoutSameLevel, node.id],
+      currentPoints
+    );
   };
 
   const handleResetClassTree = () => {
-    if (!hasCurrentClassAccess) return;
-    void writeClassUnlockedIds(activeClass, []);
+    if (!activeClassId || !hasCurrentClassAccess) return;
+    void writeClassTreeState(activeClassId, [], currentPoints);
   };
 
   const handleUnlockPathClassTree = () => {
-    if (!hasCurrentClassAccess) return;
+    if (!activeClassId || !currentClassDef || !hasCurrentClassAccess) return;
+    if (currentPoints <= 0) {
+      setNotice('No Spiritual Points available yet. Ask the Watcher to grant a point.');
+      return;
+    }
     const lvl1 = currentClassDef.nodes.find((n) => n.level === 1);
     const lvl2 = currentClassDef.nodes.find((n) => n.level === 2);
     const lvl3 = currentClassDef.nodes.find((n) => n.level === 3);
@@ -412,20 +726,23 @@ export default function App() {
         )
       : undefined;
 
-    const pathIds = [lvl1?.id, lvl2?.id, lvl3?.id, lvl4?.id].filter(
-      (id): id is string => Boolean(id)
-    );
-    void writeClassUnlockedIds(activeClass, pathIds);
+    const pathIds = [lvl1, lvl2, lvl3, lvl4]
+      .filter((n): n is SkillNode => Boolean(n && n.level <= currentPoints))
+      .map((n) => n.id);
+
+    void writeClassTreeState(activeClassId, pathIds, currentPoints);
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-[#0A0D12] text-slate-100">
       <TopClassBar
-        activeClass={activeClass}
+        activeTab={activeTab}
         unlockedMap={unlockedMap}
+        pointsMap={pointsMap}
         authorizedClasses={authorizedClasses}
+        isAdmin={isAdmin}
         userEmail={user?.email}
-        onSelectClass={setActiveClass}
+        onSelectTab={setActiveTab}
         onSignOut={handleSignOut}
       />
 
@@ -459,18 +776,78 @@ export default function App() {
               )}
             </div>
           </div>
-        ) : checkingAccess ? (
+        ) : activeTab === 'watcher' ? (
+          isAdmin ? (
+            <>
+              <WatcherAdminPanel
+                pointsMap={pointsMap}
+                unlockedMap={unlockedMap}
+                accessRecords={accessRecords}
+                adminRecords={adminRecords}
+                currentUserEmail={user.email}
+                currentUserUid={user.uid}
+                onAdjustPartyPoints={handleAdjustPartyPoints}
+                onAdjustClassPoints={handleAdjustClassPoints}
+                onRevokeClassAccess={handleRevokeClassAccess}
+                onGrantAdmin={handleGrantAdmin}
+                onRevokeAdmin={handleRevokeAdmin}
+              />
+              {notice && (
+                <p
+                  className="w-full max-w-[1240px] mx-auto text-xs text-slate-200 font-medium text-right"
+                  role="status"
+                >
+                  {notice}
+                </p>
+              )}
+            </>
+          ) : (
+            <div className="w-full max-w-[1240px] mx-auto">
+              <div className="relative rounded-xl border border-white/[0.08] bg-[#0D1119] tree-grid-bg min-h-[460px] flex items-center justify-center p-6 overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
+                <div className="relative z-10 w-full max-w-md rounded-xl border border-white/10 bg-[#121721]/95 backdrop-blur-md p-6 text-center flex flex-col items-center">
+                  <div
+                    className="w-16 h-16 rounded-full flex items-center justify-center p-2.5 border-2 border-slate-300/40"
+                    style={{
+                      background:
+                        'radial-gradient(circle, #1E293B 0%, #0F172A 68%, #0A0D12 100%)',
+                      boxShadow: `0 0 24px ${WATCHER_TAB.accentGlow}`,
+                    }}
+                  >
+                    <img
+                      src={WATCHER_TAB.sigilUrl}
+                      alt="Watcher sigil"
+                      className="w-full h-full object-contain pointer-events-none select-none"
+                    />
+                  </div>
+                  <div className="mt-4 flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                    <ShieldAlert className="w-3.5 h-3.5 text-slate-300" />
+                    <span>Restricted Access</span>
+                  </div>
+                  <h2 className="mt-1 font-display text-xl font-bold tracking-wide text-slate-100">
+                    The Watcher
+                  </h2>
+                  <p className="mt-2 text-xs text-slate-400 leading-relaxed">
+                    This tab is locked to Watcher administrators only. Player accounts cannot view or modify party points.
+                  </p>
+                  <p className="mt-4 text-[11px] font-mono-tabular text-slate-500 break-all">
+                    {user.email} · UID: {user.uid}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )
+        ) : !accessLoaded ? (
           <div className="flex-1 flex items-center justify-center text-sm text-slate-400">
             Loading class access...
           </div>
-        ) : !hasCurrentClassAccess ? (
+        ) : currentClassDef && !hasCurrentClassAccess ? (
           <ClassPasscodeGate
             classDef={currentClassDef}
             submitting={passcodeSubmitting}
             error={passcodeError}
             onSubmitPasscode={handleSubmitPasscode}
           />
-        ) : (
+        ) : currentClassDef ? (
           <>
             {/* Workspace Toolbar */}
             <div className="w-full max-w-[1240px] mx-auto flex flex-wrap items-center justify-between gap-4">
@@ -479,7 +856,7 @@ export default function App() {
                   {currentClassDef.name} Skill Tree
                 </h2>
                 <span className="text-xs font-mono-tabular text-slate-400">
-                  Level {currentUnlocked.length} / 4
+                  Spent {currentUnlocked.length} / {currentPoints} Points
                 </span>
               </div>
 
@@ -502,14 +879,16 @@ export default function App() {
                   Reset Tree
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleLockCurrentClass}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#121721] text-slate-300 border border-white/10 hover:text-white hover:border-white/25 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Lock className="w-3.5 h-3.5" />
-                  Lock Class
-                </button>
+                {authorizedClasses[currentClassDef.id] && (
+                  <button
+                    type="button"
+                    onClick={handleLockCurrentClass}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#121721] text-slate-300 border border-white/10 hover:text-white hover:border-white/25 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    Lock Class
+                  </button>
+                )}
               </div>
             </div>
 
@@ -517,13 +896,14 @@ export default function App() {
             <SkillTreeCanvas
               classDef={currentClassDef}
               unlockedIds={currentUnlocked}
+              maxPoints={currentPoints}
               onToggleNode={handleToggleNode}
             />
 
             {/* Concise Contextual Helper Footer */}
             <div className="w-full max-w-[1240px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
               <p>
-                Synced in real time · Choose one feat per level · Hover a dot to preview or read unlocked details.
+                Synced in real time · Choose one feat per level up to your granted Spiritual Points · Hover a dot to preview or read unlocked details.
               </p>
               {notice && (
                 <p className="text-slate-200 font-medium whitespace-nowrap" role="status">
@@ -532,7 +912,7 @@ export default function App() {
               )}
             </div>
           </>
-        )}
+        ) : null}
       </main>
     </div>
   );

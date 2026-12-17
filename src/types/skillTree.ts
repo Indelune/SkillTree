@@ -1,5 +1,7 @@
 export type ClassId = 'cleric' | 'fighter' | 'artificer' | 'bard' | 'barbarian';
 
+export type TopTabId = ClassId | 'watcher';
+
 export interface FeatNote {
   title: string;
   body: string;
@@ -48,3 +50,18 @@ export interface ClassDefinition {
 }
 
 export type UnlockedSkillsMap = Record<ClassId, string[]>;
+
+export type PointsMap = Record<ClassId, number>;
+
+export interface ClassAccessRecord {
+  id: string;
+  uid: string;
+  email: string;
+  displayName: string;
+  classId: ClassId;
+}
+
+export interface AdminRecord {
+  id: string;
+  grantedBy?: string;
+}

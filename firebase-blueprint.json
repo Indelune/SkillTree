@@ -1,5 +1,22 @@
 {
   "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Represents an account granted Watcher administrative permissions via Firebase Console or another admin.",
+      "type": "object",
+      "properties": {
+        "grantedBy": {
+          "type": "string",
+          "description": "UID or email of the admin who created this record.",
+          "maxLength": 128
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      }
+    },
     "ClassAccess": {
       "title": "ClassAccess",
       "description": "Tracks a signed-in user's verified passcode access to a specific RPG class skill tree.",
@@ -10,6 +27,16 @@
           "description": "Firebase Auth UID of the user unlocking access to the class.",
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified email address of the user who unlocked the class.",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the user who unlocked the class.",
+          "maxLength": 128
         },
         "classId": {
           "type": "string",
@@ -28,11 +55,11 @@
           "description": "Server timestamp when passcode access was verified."
         }
       },
-      "required": ["uid", "classId", "passcode", "grantedAt"]
+      "required": ["uid", "email", "displayName", "classId", "passcode", "grantedAt"]
     },
     "ClassTreeState": {
       "title": "ClassTreeState",
-      "description": "Real-time shared skill tree unlock progression for a single RPG class.",
+      "description": "Real-time shared skill tree progression and Watcher-granted points limit for a single RPG class.",
       "type": "object",
       "properties": {
         "classId": {
@@ -40,9 +67,13 @@
           "description": "Class identifier matching the document ID.",
           "enum": ["cleric", "fighter", "artificer", "bard", "barbarian"]
         },
+        "points": {
+          "type": "integer",
+          "description": "Maximum spiritual level / feat points (0-4) granted by the Watcher."
+        },
         "unlockedIds": {
           "type": "array",
-          "description": "Ordered list of unlocked perk node IDs (at most one per level 1-4)."
+          "description": "Ordered list of unlocked perk node IDs (at most one per level 1-4, bounded by points)."
         },
         "updatedBy": {
           "type": "string",
@@ -61,17 +92,21 @@
           "description": "Server timestamp of the latest skill tree update."
         }
       },
-      "required": ["classId", "unlockedIds", "updatedBy", "createdAt", "updatedAt"]
+      "required": ["classId", "points", "unlockedIds", "updatedBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin allowlist keyed by UID or verified email address."
+    },
     "/classAccess/{accessId}": {
       "schema": { "$ref": "#/entities/ClassAccess" },
       "description": "Stores per-user class password verification grants keyed by {uid}_{classId}."
     },
     "/classTrees/{classId}": {
       "schema": { "$ref": "#/entities/ClassTreeState" },
-      "description": "Shared real-time skill tree unlock state per class, gated by ClassAccess."
+      "description": "Shared real-time skill tree unlock state and point budget per class."
     }
   }
 }

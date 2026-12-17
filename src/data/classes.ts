@@ -8,6 +8,16 @@ export const CLASS_ORDER: ClassId[] = [
   'barbarian',
 ];
 
+export const WATCHER_TAB = {
+  id: 'watcher' as const,
+  name: 'Watcher',
+  epithet: 'Party & Access Control',
+  sigilUrl: `${import.meta.env.BASE_URL}assets/aistudio/Watcher_2dc5b0dd.png`,
+  accent: '#E2E8F0',
+  accentSoft: 'rgba(226, 232, 240, 0.14)',
+  accentGlow: 'rgba(226, 232, 240, 0.36)',
+};
+
 export const SHARED_AURA_FEATS: SharedFeat[] = [
   {
     id: 'shared-lvl1-seeing-the-aura',

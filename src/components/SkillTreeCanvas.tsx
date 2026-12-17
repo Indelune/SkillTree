@@ -8,6 +8,7 @@ import { FeatTooltipContent } from './FeatTooltipContent';
 interface SkillTreeCanvasProps {
   classDef: ClassDefinition;
   unlockedIds: string[];
+  maxPoints: number;
   onToggleNode: (node: SkillNode) => void;
 }
 
@@ -17,6 +18,7 @@ const CANVAS_HEIGHT = 620;
 export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
   classDef,
   unlockedIds,
+  maxPoints,
   onToggleNode,
 }) => {
   // Store only the hovered ID so tooltip state updates live immediately upon clicking to unlock
@@ -32,15 +34,19 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
     return map;
   }, [classDef.nodes]);
 
+  const isRevealedByTree = (node: SkillNode): boolean => {
+    if (node.requires.length === 0) return true;
+    return node.requires.some((reqId) => unlockedSet.has(reqId));
+  };
+
   const getNodeState = (node: SkillNode): DotState => {
     if (unlockedSet.has(node.id)) {
       return 'unlocked';
     }
-    if (node.requires.length === 0) {
-      return 'available';
+    if (!isRevealedByTree(node)) {
+      return 'locked';
     }
-    const hasUnlockedParent = node.requires.some((reqId) => unlockedSet.has(reqId));
-    return hasUnlockedParent ? 'available' : 'locked';
+    return node.level <= maxPoints ? 'available' : 'locked';
   };
 
   // Track which levels are unlocked and which levels are revealed from the fog
@@ -57,7 +63,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
   const visibleLevels = useMemo(() => {
     const levels = new Set<number>();
     for (const node of classDef.nodes) {
-      if (getNodeState(node) !== 'locked') {
+      if (unlockedSet.has(node.id) || isRevealedByTree(node)) {
         levels.add(node.level);
       }
     }
@@ -158,7 +164,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                       />
                     </div>
 
-                    {/* Conditional Tooltip for Shared Aura Feat (never clipped by aside border) */}
+                    {/* Conditional Tooltip for Shared Aura Feat */}
                     {isHovered && (
                       <div
                         role="tooltip"
@@ -294,8 +300,9 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
 
             {/* Skill Tree Dots — Hidden under Fog of War until prerequisite is unlocked */}
             {classDef.nodes.map((node) => {
+              const isRevealed = isRevealedByTree(node);
+              const isHiddenInFog = !isRevealed;
               const state = getNodeState(node);
-              const isHiddenInFog = state === 'locked';
               const leftPct = (node.x / CANVAS_WIDTH) * 100;
               const topPct = (node.y / CANVAS_HEIGHT) * 100;
 
@@ -364,14 +371,21 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
               }}
             />
 
-            {/* Live Conditional Hover Tooltip: Description ONLY shown when skill is unlocked */}
-            {hoveredTreeNode && tooltipLayout && getNodeState(hoveredTreeNode) !== 'locked' && (
+            {/* Live Conditional Hover Tooltip */}
+            {hoveredTreeNode && tooltipLayout && isRevealedByTree(hoveredTreeNode) && (
               (() => {
                 const liveState = getNodeState(hoveredTreeNode);
+                const needsPoint = hoveredTreeNode.level > maxPoints;
                 const siblingSelected =
                   (hoveredTreeNode.level === 3 || hoveredTreeNode.level === 4) &&
                   liveState !== 'unlocked' &&
                   unlockedLevels.has(hoveredTreeNode.level);
+
+                const hintText = needsPoint
+                  ? `Requires Level ${hoveredTreeNode.level} (granted by Watcher). Currently at Level ${maxPoints}.`
+                  : siblingSelected
+                    ? `Click to switch your Level ${hoveredTreeNode.level} choice and reveal full details.`
+                    : 'Click this dot to unlock and reveal full details.';
 
                 return (
                   <div
@@ -418,11 +432,7 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                       detail={hoveredTreeNode.detail}
                       accentColor={classDef.accent}
                       previewOnly={liveState !== 'unlocked'}
-                      hintText={
-                        siblingSelected
-                          ? `Click to switch your Level ${hoveredTreeNode.level} choice and reveal full details.`
-                          : 'Click this dot to unlock and reveal full details.'
-                      }
+                      hintText={hintText}
                     />
                   </div>
                 );

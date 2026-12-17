@@ -5,6 +5,7 @@ export type DotState = 'unlocked' | 'available' | 'locked' | 'active-class' | 'i
 interface SigilDotProps {
   label: string;
   sigilSrc?: string;
+  sigilBackdrop?: 'light-aura' | 'dark-obsidian';
   state: DotState;
   accentColor: string;
   accentGlow: string;
@@ -25,6 +26,7 @@ const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
 export const SigilDot: React.FC<SigilDotProps> = ({
   label,
   sigilSrc,
+  sigilBackdrop = 'light-aura',
   state,
   accentColor,
   accentGlow,
@@ -59,6 +61,16 @@ export const SigilDot: React.FC<SigilDotProps> = ({
       : isAvailable
         ? '0 0 14px rgba(255,255,255,0.08)'
         : 'none';
+
+  const backdropStyle =
+    sigilBackdrop === 'dark-obsidian'
+      ? {
+          background:
+            'radial-gradient(circle, #1E293B 0%, #0F172A 68%, #0A0D12 100%)',
+        }
+      : {
+          background: `radial-gradient(circle, ${accentColor} 0%, ${accentColor}d8 64%, ${accentColor}75 90%, transparent 100%)`,
+        };
 
   return (
     <div className="relative flex flex-col items-center select-none group">
@@ -117,18 +129,15 @@ export const SigilDot: React.FC<SigilDotProps> = ({
           }}
         >
           {hasSigil ? (
-            /* Luminous aura backdrop matching the user's painted sigils so black ink reads crisply */
             <div
               className={`w-full h-full rounded-full flex items-center justify-center transition-opacity duration-200 ${
                 isUnlockedOrActive
                   ? 'opacity-100'
                   : isInactiveClass || isAvailable
-                    ? 'opacity-60 group-hover:opacity-95'
-                    : 'opacity-25 grayscale'
+                    ? 'opacity-65 group-hover:opacity-95'
+                    : 'opacity-30 grayscale'
               }`}
-              style={{
-                background: `radial-gradient(circle, ${accentColor} 0%, ${accentColor}d8 64%, ${accentColor}75 90%, transparent 100%)`,
-              }}
+              style={backdropStyle}
             >
               <img
                 src={sigilSrc}
