@@ -42,6 +42,7 @@ export interface ClassDefinition {
   id: ClassId;
   name: string;
   epithet: string;
+  auraWhisper: string;
   sigilUrl: string;
   accent: string;
   accentSoft: string;

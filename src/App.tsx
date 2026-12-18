@@ -1393,6 +1393,41 @@ export default function App() {
           />
         )}
 
+      {user &&
+        currentClassDef &&
+        hasCurrentClassAccess &&
+        activeSharedAuraMap[currentClassDef.id] === 'seeing-the-aura' && (
+          <p
+            aria-hidden="true"
+            className="fixed bottom-4 right-5 z-40 max-w-[270px] text-right pointer-events-none select-none font-display text-[11.5px] sm:text-xs tracking-wider leading-relaxed text-slate-100 opacity-[0.12]"
+          >
+            {currentClassDef.auraWhisper.split(' ').map((word, wordIdx, words) => (
+              <React.Fragment key={`${currentClassDef.id}-w-${wordIdx}`}>
+                <span className="inline-block whitespace-nowrap">
+                  {word.split('').map((char, charIdx) => {
+                    const seed = wordIdx * 13 + charIdx * 7;
+                    const duration = (3.1 + (seed % 5) * 0.35).toFixed(2);
+                    const delay = (-((seed * 0.37) % 3.2)).toFixed(2);
+                    return (
+                      <span
+                        key={`${currentClassDef.id}-c-${wordIdx}-${charIdx}`}
+                        className="whisper-letter"
+                        style={{
+                          animationDuration: `${duration}s`,
+                          animationDelay: `${delay}s`,
+                        }}
+                      >
+                        {char}
+                      </span>
+                    );
+                  })}
+                </span>
+                {wordIdx < words.length - 1 ? ' ' : ''}
+              </React.Fragment>
+            ))}
+          </p>
+        )}
+
       {user && (
         <AccountProfileModal
           isOpen={profileModalOpen}

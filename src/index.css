@@ -50,6 +50,32 @@
   animation: aura-corner-pulse 2.8s ease-in-out infinite;
 }
 
+@keyframes whisper-letter-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  20% {
+    transform: translate3d(-0.7px, 0.6px, 0) rotate(-0.7deg);
+  }
+  45% {
+    transform: translate3d(0.8px, -0.5px, 0) rotate(0.6deg);
+  }
+  70% {
+    transform: translate3d(-0.5px, -0.7px, 0) rotate(-0.4deg);
+  }
+  85% {
+    transform: translate3d(0.6px, 0.7px, 0) rotate(0.5deg);
+  }
+}
+
+.whisper-letter {
+  display: inline-block;
+  animation-name: whisper-letter-shake;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
