@@ -223,9 +223,7 @@ export default function App() {
     });
 
     const handleFirstGesture = () => {
-      if (!soundEngine.isMuted()) {
-        void soundEngine.unlock();
-      }
+      void soundEngine.unlock();
     };
 
     window.addEventListener('pointerdown', handleFirstGesture, { passive: true, capture: true });

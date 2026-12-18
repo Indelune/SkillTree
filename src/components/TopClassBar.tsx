@@ -53,9 +53,9 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
 
   return (
     <header className="w-full border-b border-white/[0.08] bg-[#0D1119]/95 backdrop-blur-sm">
-      <div className="max-w-[1360px] mx-auto px-6 py-4 flex flex-col md:grid md:grid-cols-[1fr_auto_1fr] items-center gap-5 md:gap-6">
+      <div className="max-w-[1440px] mx-auto px-6 py-4 flex flex-col md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-5 md:gap-6">
         {/* Left: Single-element display title */}
-        <div className="md:justify-self-start shrink-0">
+        <div className="md:justify-self-start min-w-0">
           <h1 className="font-display text-lg font-bold tracking-wider text-slate-100 whitespace-nowrap">
             Spiritual Levels
           </h1>
@@ -64,7 +64,7 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
         {/* Center: 5 Class Selection Dots + 6th Watcher Admin Dot */}
         <nav
           aria-label="Class and Watcher selection"
-          className="md:justify-self-center flex items-start justify-center gap-3 sm:gap-5 flex-wrap"
+          className="md:justify-self-center flex items-start justify-center gap-3 sm:gap-5 flex-wrap shrink-0"
         >
           {CLASS_ORDER.map((classId) => {
             const cls = CLASSES[classId];
@@ -133,16 +133,16 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
           </div>
         </nav>
 
-        {/* Right: Active tab info + account profile + sign-out */}
-        <div className="md:justify-self-end flex items-center justify-end gap-2.5 shrink-0">
-          <div className="hidden xl:block text-right mr-1.5">
+        {/* Right: Active tab info + sound toggle + account profile + sign-out */}
+        <div className="w-full min-w-0 md:justify-self-end flex items-center justify-center md:justify-end gap-2.5">
+          <div className="hidden xl:block text-right mr-1 min-w-0">
             <p
-              className="text-xs font-medium tracking-wide whitespace-nowrap"
+              className="text-xs font-medium tracking-wide truncate"
               style={{ color: activeAccent }}
             >
               {activeTitle}
             </p>
-            <p className="text-xs text-slate-400 whitespace-nowrap">
+            <p className="text-xs text-slate-400 truncate" title={activeEpithet}>
               {activeEpithet}
             </p>
           </div>
@@ -151,8 +151,8 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
             type="button"
             onClick={onToggleMute}
             aria-pressed={!isMuted}
-            aria-label={isMuted ? 'Unmute ambience and sound effects' : 'Mute ambience and sound effects'}
-            title={isMuted ? 'Unmute sound & ambience' : 'Mute sound & ambience'}
+            aria-label={isMuted ? 'Unmute ambience music' : 'Mute ambience music'}
+            title={isMuted ? 'Unmute ambience music (sound effects stay on)' : 'Mute ambience music (sound effects stay on)'}
             className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors duration-150 shrink-0 cursor-pointer ${
               isMuted
                 ? 'text-slate-500 bg-[#0A0D12] border-white/10 hover:text-slate-300 hover:border-white/20'

@@ -139,11 +139,11 @@ class OminousSoundEngine {
     compressor.release.setValueAtTime(0.3, now);
 
     const masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(this.muted ? 0 : 0.85, now);
+    masterGain.gain.setValueAtTime(0.85, now);
 
-    // Comfortable, non-intrusive ambience bed level
+    // Comfortable, non-intrusive ambience bed level (controlled independently by music mute toggle)
     const ambienceGain = ctx.createGain();
-    ambienceGain.gain.setValueAtTime(0.16, now);
+    ambienceGain.gain.setValueAtTime(this.muted ? 0 : 0.16, now);
 
     const sfxGain = ctx.createGain();
     sfxGain.gain.setValueAtTime(0.58, now);
@@ -192,10 +192,10 @@ class OminousSoundEngine {
     ambienceBus.Q.setValueAtTime(0.65, now);
 
     const ambienceReverbSend = ctx.createGain();
-    ambienceReverbSend.gain.setValueAtTime(0.36, now);
+    ambienceReverbSend.gain.setValueAtTime(2.0, now);
 
     ambienceBus.connect(ambienceGain);
-    ambienceBus.connect(ambienceReverbSend);
+    ambienceGain.connect(ambienceReverbSend);
     ambienceReverbSend.connect(delayL);
     ambienceReverbSend.connect(delayR);
 
@@ -340,11 +340,13 @@ class OminousSoundEngine {
     if (!this.unlocked) {
       this.unlocked = true;
       this.nextBarTime = nodes.ctx.currentTime + 0.06;
+      const now = nodes.ctx.currentTime;
+      nodes.ambienceGain.gain.cancelScheduledValues(now);
       if (!this.muted) {
-        const now = nodes.ctx.currentTime;
-        nodes.masterGain.gain.cancelScheduledValues(now);
-        nodes.masterGain.gain.setValueAtTime(0.001, now);
-        nodes.masterGain.gain.linearRampToValueAtTime(0.85, now + 1.2);
+        nodes.ambienceGain.gain.setValueAtTime(0.001, now);
+        nodes.ambienceGain.gain.linearRampToValueAtTime(0.16, now + 1.2);
+      } else {
+        nodes.ambienceGain.gain.setValueAtTime(0, now);
       }
     }
     this.emitChange();
@@ -357,39 +359,34 @@ class OminousSoundEngine {
 
     const nodes = this.ensureContext();
     if (nodes) {
-      if (!nextMuted && nodes.ctx.state === 'suspended') {
+      if (nodes.ctx.state === 'suspended') {
         try {
           await nodes.ctx.resume();
         } catch {
           // Ignore resume errors
         }
       }
+      this.unlocked = true;
       if (!nextMuted) {
-        this.unlocked = true;
         this.nextBarTime = nodes.ctx.currentTime + 0.06;
       }
       const now = nodes.ctx.currentTime;
-      nodes.masterGain.gain.cancelScheduledValues(now);
-      nodes.masterGain.gain.setValueAtTime(nodes.masterGain.gain.value, now);
-      nodes.masterGain.gain.linearRampToValueAtTime(nextMuted ? 0 : 0.85, now + 0.25);
+      nodes.ambienceGain.gain.cancelScheduledValues(now);
+      nodes.ambienceGain.gain.setValueAtTime(nodes.ambienceGain.gain.value, now);
+      nodes.ambienceGain.gain.linearRampToValueAtTime(nextMuted ? 0 : 0.16, now + 0.25);
     }
 
     this.emitChange();
-    if (!nextMuted) {
-      this.playUiClick();
-    }
+    this.playUiClick();
     return nextMuted;
   }
 
   private withSfx(fn: (nodes: AudioNodes, now: number) => void) {
-    if (this.muted) return;
     const nodes = this.ensureContext();
     if (!nodes) return;
     if (nodes.ctx.state === 'suspended') {
       void nodes.ctx.resume().then(() => {
-        if (!this.muted) {
-          fn(nodes, nodes.ctx.currentTime);
-        }
+        fn(nodes, nodes.ctx.currentTime);
       });
       return;
     }
