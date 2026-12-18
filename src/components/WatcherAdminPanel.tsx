@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock, Minus, Plus, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { CLASSES, CLASS_ORDER, WATCHER_TAB } from '../data/classes';
+import { soundEngine } from '../utils/soundEngine';
 import {
   ActiveSharedAuraMap,
   AdminRecord,
@@ -311,12 +312,13 @@ export const WatcherAdminPanel: React.FC<WatcherAdminPanelProps> = ({
                       />
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          soundEngine.playUiClick();
                           setRevealedPasscodes((prev) => ({
                             ...prev,
                             [classId]: !prev[classId],
-                          }))
-                        }
+                          }));
+                        }}
                         aria-label={
                           isRevealed
                             ? `Hide ${cls.name} password`

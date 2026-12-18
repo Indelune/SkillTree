@@ -1,5 +1,5 @@
 import React from 'react';
-import { LogOut, User } from 'lucide-react';
+import { LogOut, User, Volume2, VolumeX } from 'lucide-react';
 import { CLASSES, CLASS_ORDER, WATCHER_TAB } from '../data/classes';
 import {
   ClassId,
@@ -18,6 +18,8 @@ interface TopClassBarProps {
   isAdmin: boolean;
   userEmail?: string | null;
   userProfile?: UserProfile | null;
+  isMuted: boolean;
+  onToggleMute: () => void;
   onSelectTab: (tab: TopTabId) => void;
   onOpenAccount?: () => void;
   onSignOut?: () => void;
@@ -31,6 +33,8 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
   isAdmin,
   userEmail,
   userProfile,
+  isMuted,
+  onToggleMute,
   onSelectTab,
   onOpenAccount,
   onSignOut,
@@ -142,6 +146,21 @@ export const TopClassBar: React.FC<TopClassBarProps> = ({
               {activeEpithet}
             </p>
           </div>
+
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-pressed={!isMuted}
+            aria-label={isMuted ? 'Unmute ambience and sound effects' : 'Mute ambience and sound effects'}
+            title={isMuted ? 'Unmute sound & ambience' : 'Mute sound & ambience'}
+            className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors duration-150 shrink-0 cursor-pointer ${
+              isMuted
+                ? 'text-slate-500 bg-[#0A0D12] border-white/10 hover:text-slate-300 hover:border-white/20'
+                : 'text-slate-200 bg-[#121721] border-white/15 hover:text-white hover:border-white/30'
+            }`}
+          >
+            {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
 
           {userEmail && onOpenAccount && (
             <button

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { User, X } from 'lucide-react';
 import { UserProfile } from '../types/skillTree';
+import { soundEngine } from '../utils/soundEngine';
 
 interface AccountProfileModalProps {
   isOpen: boolean;
@@ -97,7 +98,10 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              soundEngine.playUiClick();
+              onClose();
+            }}
             disabled={saving}
             aria-label="Close account profile"
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
@@ -153,7 +157,10 @@ export const AccountProfileModal: React.FC<AccountProfileModalProps> = ({
           <div className="pt-2 flex items-center justify-end gap-2.5">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                soundEngine.playUiClick();
+                onClose();
+              }}
               disabled={saving}
               className="px-4 py-2 rounded-lg text-xs font-medium bg-[#121721] text-slate-200 border border-white/10 hover:border-white/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >

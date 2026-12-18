@@ -4,6 +4,7 @@ import { SHARED_AURA_FEATS } from '../data/classes';
 import { ActiveSharedAura, ClassDefinition, SharedFeat, SkillNode } from '../types/skillTree';
 import { DotState, SigilDot } from './SigilDot';
 import { FeatTooltipContent } from './FeatTooltipContent';
+import { soundEngine } from '../utils/soundEngine';
 
 interface SkillTreeCanvasProps {
   classDef: ClassDefinition;
@@ -178,9 +179,14 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                           onClick={() => {
                             if (featState === 'unlocked') {
                               onToggleSharedAura?.(auraKey);
+                            } else {
+                              soundEngine.playPasscodeError();
                             }
                           }}
-                          onHoverStart={() => setHoveredId(feat.id)}
+                          onHoverStart={() => {
+                            setHoveredId(feat.id);
+                            soundEngine.playHoverTick();
+                          }}
                           onHoverEnd={() =>
                             setHoveredId((prev) => (prev === feat.id ? null : prev))
                           }
@@ -374,7 +380,10 @@ export const SkillTreeCanvas: React.FC<SkillTreeCanvasProps> = ({
                         size={node.isKeystone ? 'lg' : 'md'}
                         isKeystone={node.isKeystone}
                         onClick={() => onToggleNode(node)}
-                        onHoverStart={() => setHoveredId(node.id)}
+                        onHoverStart={() => {
+                          setHoveredId(node.id);
+                          soundEngine.playHoverTick();
+                        }}
                         onHoverEnd={() =>
                           setHoveredId((prev) => (prev === node.id ? null : prev))
                         }

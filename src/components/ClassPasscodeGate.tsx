@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
 import { ClassDefinition } from '../types/skillTree';
+import { soundEngine } from '../utils/soundEngine';
 
 interface ClassPasscodeGateProps {
   classDef: ClassDefinition;
@@ -81,7 +82,10 @@ export const ClassPasscodeGate: React.FC<ClassPasscodeGateProps> = ({
             />
             <button
               type="button"
-              onClick={() => setShowCode((v) => !v)}
+              onClick={() => {
+                soundEngine.playUiClick();
+                setShowCode((v) => !v);
+              }}
               aria-label={showCode ? 'Hide password' : 'Show password'}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
             >

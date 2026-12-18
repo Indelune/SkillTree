@@ -34,6 +34,7 @@ import { ClassPasscodeGate } from './components/ClassPasscodeGate';
 import { WatcherAdminPanel } from './components/WatcherAdminPanel';
 import { AccountProfileModal } from './components/AccountProfileModal';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import { soundEngine } from './utils/soundEngine';
 
 const STORAGE_ACTIVE_TAB_KEY = 'spiritual-levels-active-tab-v1';
 const OWNER_ADMIN_EMAIL = 'joaon.JF61@gmail.com';
@@ -188,6 +189,7 @@ export default function App() {
   const [userProfilesMap, setUserProfilesMap] = useState<Record<string, UserProfile>>({});
   const [adminRecords, setAdminRecords] = useState<AdminRecord[]>([]);
   const [adminBypassFog, setAdminBypassFog] = useState(false);
+  const [isMuted, setIsMuted] = useState(() => soundEngine.isMuted());
 
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -213,6 +215,28 @@ export default function App() {
     const timer = window.setTimeout(() => setNotice(null), 3500);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  // Audio Readiness & Ominous Ambience Gesture Unlock
+  useEffect(() => {
+    const unsubscribe = soundEngine.subscribe(() => {
+      setIsMuted(soundEngine.isMuted());
+    });
+
+    const handleFirstGesture = () => {
+      if (!soundEngine.isMuted()) {
+        void soundEngine.unlock();
+      }
+    };
+
+    window.addEventListener('pointerdown', handleFirstGesture, { passive: true, capture: true });
+    window.addEventListener('keydown', handleFirstGesture, { passive: true, capture: true });
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('pointerdown', handleFirstGesture, { capture: true });
+      window.removeEventListener('keydown', handleFirstGesture, { capture: true });
+    };
+  }, []);
 
   // Auth Readiness Gate
   useEffect(() => {
@@ -614,6 +638,7 @@ export default function App() {
   }, [authReady, user, isAdmin]);
 
   const handleSignIn = async () => {
+    soundEngine.playUiClick();
     setAuthLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
@@ -625,6 +650,7 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    soundEngine.playUiClick();
     try {
       await signOut(auth);
     } catch (err) {
@@ -653,12 +679,14 @@ export default function App() {
         ...prev,
         [targetClass]: true,
       }));
+      soundEngine.playPasscodeSuccess();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (
         msg.includes('permission-denied') ||
         msg.includes('Missing or insufficient permissions')
       ) {
+        soundEngine.playPasscodeError();
         setPasscodeError(`Incorrect password for ${CLASSES[targetClass].name}.`);
         return;
       }
@@ -674,6 +702,7 @@ export default function App() {
 
   const handleLockCurrentClass = async () => {
     if (!user || activeTab === 'watcher') return;
+    soundEngine.playNodeLock();
     const targetClass = activeTab;
     const accessId = `${user.uid}_${targetClass}`;
     const accessPath = `classAccess/${accessId}`;
@@ -772,7 +801,11 @@ export default function App() {
     if (!isAdmin) return;
     const currentPts = pointsMap[classId] ?? 0;
     const nextPts = Math.max(0, Math.min(4, currentPts + delta));
-    if (nextPts === currentPts) return;
+    if (nextPts === currentPts) {
+      soundEngine.playPasscodeError();
+      return;
+    }
+    soundEngine.playAdminPointChange(delta);
     void writeClassTreeState(classId, unlockedMap[classId] ?? [], nextPts);
   };
 
@@ -828,12 +861,14 @@ export default function App() {
     }
 
     if (!hasChanges) {
+      soundEngine.playPasscodeError();
       setNotice(delta > 0 ? 'All classes are already at maximum Level 4.' : 'All classes are already at Level 0.');
       return;
     }
 
     try {
       await batch.commit();
+      soundEngine.playAdminPointChange(delta);
       setNotice(delta > 0 ? 'Granted +1 point to every class.' : 'Removed 1 point from every class.');
     } catch (err) {
       try {
@@ -871,6 +906,7 @@ export default function App() {
         });
       }
       setNotice(`Updated ${CLASSES[classId].name} password.`);
+      soundEngine.playUiClick();
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.WRITE, passcodePath);
@@ -885,6 +921,7 @@ export default function App() {
     if (!isAdmin) return;
     try {
       await deleteDoc(doc(db, 'classAccess', accessId));
+      soundEngine.playNodeLock();
       setNotice('Account class access removed.');
     } catch (err) {
       try {
@@ -899,6 +936,7 @@ export default function App() {
   const handleGrantAdmin = async (identifier: string) => {
     if (!user || !isAdmin) return;
     if (!/^[a-zA-Z0-9_\-@.+]{1,128}$/.test(identifier)) {
+      soundEngine.playPasscodeError();
       setNotice('Enter a valid email address or Firebase UID.');
       return;
     }
@@ -907,6 +945,7 @@ export default function App() {
         grantedBy: user.email ?? user.uid,
         grantedAt: serverTimestamp(),
       });
+      soundEngine.playUiClick();
       setNotice(`Granted Watcher admin access to ${identifier}.`);
     } catch (err) {
       try {
@@ -922,6 +961,7 @@ export default function App() {
     if (!isAdmin || adminId === OWNER_ADMIN_EMAIL) return;
     try {
       await deleteDoc(doc(db, 'admins', adminId));
+      soundEngine.playNodeLock();
       setNotice(`Removed Watcher admin access for ${adminId}.`);
     } catch (err) {
       try {
@@ -960,6 +1000,7 @@ export default function App() {
         });
       }
       setNotice('Account profile saved.');
+      soundEngine.playUiClick();
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.WRITE, profilePath);
@@ -982,12 +1023,14 @@ export default function App() {
     const isUnlocked = currentUnlocked.includes(node.id);
 
     if (isUnlocked) {
+      soundEngine.playNodeLock();
       const remaining = currentUnlocked.filter((id) => id !== node.id);
       void writeClassTreeState(activeClassId, remaining, currentPoints);
       return;
     }
 
     if (node.level > currentPoints) {
+      soundEngine.playPasscodeError();
       setNotice(
         `Level ${node.level} requires ${node.level} Spiritual Points from the Watcher (currently ${currentPoints}).`
       );
@@ -999,10 +1042,12 @@ export default function App() {
       node.requires.some((reqId) => currentUnlocked.includes(reqId));
 
     if (!canUnlock) {
+      soundEngine.playPasscodeError();
       setNotice(`Unlock a connected prerequisite before ${node.name}.`);
       return;
     }
 
+    soundEngine.playNodeUnlock(node.level, Boolean(node.isKeystone));
     const sameLevelIds = new Set(
       currentClassDef.nodes.filter((n) => n.level === node.level).map((n) => n.id)
     );
@@ -1016,15 +1061,18 @@ export default function App() {
 
   const handleResetClassTree = () => {
     if (!activeClassId || !hasCurrentClassAccess) return;
+    soundEngine.playResetTree();
     void writeClassTreeState(activeClassId, [], currentPoints);
   };
 
   const handleUnlockPathClassTree = () => {
     if (!activeClassId || !currentClassDef || !hasCurrentClassAccess) return;
     if (currentPoints <= 0) {
+      soundEngine.playPasscodeError();
       setNotice('No Spiritual Points available yet. Ask the Watcher to grant a point.');
       return;
     }
+    soundEngine.playUnlockPath();
     const lvl1 = currentClassDef.nodes.find((n) => n.level === 1);
     const lvl2 = currentClassDef.nodes.find((n) => n.level === 2);
     const lvl3 = currentClassDef.nodes.find((n) => n.level === 3);
@@ -1051,8 +1099,22 @@ export default function App() {
         isAdmin={isAdmin}
         userEmail={user?.email}
         userProfile={userProfile}
-        onSelectTab={setActiveTab}
-        onOpenAccount={() => setProfileModalOpen(true)}
+        isMuted={isMuted}
+        onToggleMute={() => {
+          void soundEngine.toggleMute();
+        }}
+        onSelectTab={(tab) => {
+          if (tab !== activeTab) {
+            soundEngine.playTabSwitch(tab === 'watcher');
+          } else {
+            soundEngine.playUiClick();
+          }
+          setActiveTab(tab);
+        }}
+        onOpenAccount={() => {
+          soundEngine.playUiClick();
+          setProfileModalOpen(true);
+        }}
         onSignOut={handleSignOut}
       />
 
@@ -1175,7 +1237,10 @@ export default function App() {
                 {userProfile && (userProfile.characterName || userProfile.username) ? (
                   <button
                     type="button"
-                    onClick={() => setProfileModalOpen(true)}
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      setProfileModalOpen(true);
+                    }}
                     className="text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
                   >
                     {userProfile.characterName ? `Character: ${userProfile.characterName}` : ''}
@@ -1185,7 +1250,10 @@ export default function App() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setProfileModalOpen(true)}
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      setProfileModalOpen(true);
+                    }}
                     className="text-xs text-slate-400 underline underline-offset-2 hover:text-slate-200 transition-colors cursor-pointer"
                   >
                     Set username &amp; character
@@ -1236,6 +1304,7 @@ export default function App() {
               onToggleSharedAura={(auraId) => {
                 const currentAura = activeSharedAuraMap[currentClassDef.id] ?? null;
                 const nextAura: ActiveSharedAura = currentAura === auraId ? null : auraId;
+                soundEngine.playAuraEffect(auraId, nextAura === auraId);
                 void writeClassTreeState(
                   currentClassDef.id,
                   currentUnlocked,
@@ -1251,7 +1320,13 @@ export default function App() {
                 {isAdmin && (
                   <button
                     type="button"
-                    onClick={() => setAdminBypassFog((prev) => !prev)}
+                    onClick={() => {
+                      setAdminBypassFog((prev) => {
+                        const next = !prev;
+                        soundEngine.playFogToggle(next);
+                        return next;
+                      });
+                    }}
                     aria-pressed={adminBypassFog}
                     aria-label={
                       adminBypassFog
