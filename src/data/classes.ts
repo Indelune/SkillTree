@@ -283,8 +283,18 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
         },
       },
       {
-        name: 'Template',
-        detail: templateDetail(2),
+        name: 'Aura Wave',
+        detail: {
+          intro: 'Your aura wraps the people you care about and lets the thunder pass around them.',
+          featureTitle: 'Sheltered Allies',
+          paragraphs: [
+            'When you cast Thunderwave, you can choose up to **a number of creatures equal to your spellcasting ability modifier** (minimum of 1). Those creatures automatically succeed on the saving throw and take no damage from the spell. They are also not pushed.',
+          ],
+          note: {
+            title: 'Prerequisite',
+            body: 'You can cast Thunderwave. It adds to the spell, it does not replace it.',
+          },
+        },
       }
     ),
   },
