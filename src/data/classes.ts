@@ -183,8 +183,18 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
         },
       },
       {
-        name: 'Template',
-        detail: templateDetail(2),
+        name: 'Still Divinity',
+        detail: {
+          intro: 'Your aura quiets and refills the way a still pool fills with rain.',
+          featureTitle: 'Quiet Prayer',
+          paragraphs: [
+            'Once per **long rest**, you can sit in silence with your eyes closed for **1 minute** and regain **one expended use** of Channel Divinity.',
+          ],
+          note: {
+            title: 'Prerequisite',
+            body: 'You have the Channel Divinity feature. It adds to the feature, it does not replace it.',
+          },
+        },
       }
     ),
   },
@@ -211,8 +221,18 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
         },
       },
       {
-        name: 'Template',
-        detail: templateDetail(2),
+        name: 'Overflowing Surge',
+        detail: {
+          intro: 'When you push past your limit, the aura spills out of your body and into the next blow.',
+          featureTitle: 'Spilled Spirit',
+          paragraphs: [
+            'When you use Action Surge, the **first weapon attack you hit with** during that turn deals extra damage equal to your **Proficiency Bonus**.',
+          ],
+          note: {
+            title: 'Prerequisite',
+            body: 'You have the Action Surge feature. It adds to the feature, it does not replace it.',
+          },
+        },
       }
     ),
   },
